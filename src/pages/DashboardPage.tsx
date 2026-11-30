@@ -6,7 +6,20 @@ import type { Product, StockBatch, Unit, User } from '../types/models';
 import { isOwner } from '../stores/auth';
 import { Icon } from '../components/Icon';
 
-export type NavTab = 'dashboard' | 'kasir' | 'masuk' | 'barang' | 'riwayat' | 'audit' | 'laporan' | 'master';
+export type NavTab =
+  | 'dashboard'
+  | 'kasir'
+  | 'riwayat-kasir'
+  | 'masuk'
+  | 'barang'
+  | 'kehilangan'
+  | 'riwayat'
+  | 'admin-barang'
+  | 'admin-masuk'
+  | 'admin-kasir'
+  | 'audit'
+  | 'laporan'
+  | 'master';
 
 interface DashboardPageProps {
   user: User;

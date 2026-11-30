@@ -10,9 +10,10 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { db } from '../lib/db';
-import { newId } from '../lib/format';
+import { formatRibuan, newId, parseRibuan } from '../lib/format';
 import type { Category, Product, ProductBarcode, Unit } from '../types/models';
 import { Scanner } from './Scanner';
+import { Icon } from './Icon';
 
 // ─── Tipe kemasan yang dikenal pengguna ─────────────────────────────────────
 
@@ -65,6 +66,10 @@ export interface ScanGateResult {
   qty: number;
   /** harga beli per satuan dasar */
   buyPrice: number;
+  /** harga beli per kemasan besar (jika factorToBase > 1) */
+  buyPricePack?: number;
+  /** harga jual per kemasan besar (jika factorToBase > 1) */
+  sellPricePack?: number;
   /** nomor batch */
   batchNo: string;
   /** tanggal kedaluwarsa ISO */
@@ -77,11 +82,12 @@ interface ScanGateProps {
   /** dipanggil setelah konfirmasi — baik produk lama maupun baru */
   onConfirm: (result: ScanGateResult) => void;
   showOwnerPrice?: boolean;
+  userId?: string;
 }
 
 // ─── Komponen utama ───────────────────────────────────────────────────────────
 
-export function ScanGate({ onConfirm, showOwnerPrice = false }: ScanGateProps) {
+export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGateProps) {
   const [products, setProducts] = useState<Product[]>([]);
   const [barcodes, setBarcodes] = useState<ProductBarcode[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -95,6 +101,7 @@ export function ScanGate({ onConfirm, showOwnerPrice = false }: ScanGateProps) {
   const [foundProduct, setFoundProduct] = useState<Product | null>(null);
   const [foundUnit, setFoundUnit] = useState<Unit | null>(null);
   const [foundFactor, setFoundFactor] = useState(1);
+  const [foundSellPricePack, setFoundSellPricePack] = useState<number | undefined>(undefined);
   const [similarProducts, setSimilarProducts] = useState<Product[]>([]);
 
   // Form barang masuk (produk dikenal)
@@ -105,14 +112,16 @@ export function ScanGate({ onConfirm, showOwnerPrice = false }: ScanGateProps) {
 
   // Form produk baru
   const [newName, setNewName] = useState('');
-  const [newBrand, setNewBrand] = useState('');
   const [newCatId, setNewCatId] = useState('');
+  const [newPackagingKey, setNewPackagingKey] = useState('dus');
   const [newBaseUnitKey, setNewBaseUnitKey] = useState('eceran');
-  const [newPackagingKey, setNewPackagingKey] = useState('eceran');
-  const [newFactor, setNewFactor] = useState('1');
-  const [newSellPrice, setNewSellPrice] = useState('0');
-  const [newBuyPriceNew, setNewBuyPriceNew] = useState('0');
-  const [newWholesale, setNewWholesale] = useState('0');
+  const [newFactor, setNewFactor] = useState('24');
+  const [newUnitBarcode, setNewUnitBarcode] = useState('');
+  const [scanningUnitBarcode, setScanningUnitBarcode] = useState(false);
+  const [newSellPriceUnit, setNewSellPriceUnit] = useState('');
+  const [newBuyPriceUnit, setNewBuyPriceUnit] = useState('');
+  const [newSellPricePack, setNewSellPricePack] = useState('');
+  const [newBuyPricePack, setNewBuyPricePack] = useState('');
   const [newMinStock, setNewMinStock] = useState('5');
   const [newQty, setNewQty] = useState('1');
   const [newExpiry, setNewExpiry] = useState('');
@@ -174,14 +183,33 @@ export function ScanGate({ onConfirm, showOwnerPrice = false }: ScanGateProps) {
       setFoundProduct(prod);
       setFoundUnit(unit);
       setFoundFactor(factor);
-      setBuyPrice(prod ? String(prod.buy_price_last) : '0');
+      setFoundSellPricePack(pUnit?.sell_price);
+      const initialBuy = factor > 1
+        ? (pUnit?.buy_price || (prod ? prod.buy_price_last * factor : 0))
+        : (prod ? prod.buy_price_last : 0);
+      setBuyPrice(initialBuy > 0 ? formatRibuan(initialBuy) : '');
       setQty('1');
       setBatchNo('');
       setExpiryDate('');
       setStep('known');
     } else {
-      // TIDAK DIKENAL
-      setStep('unknown-check');
+      // TIDAK DIKENAL -> reset form dan langsung ke form pendaftaran lengkap
+      setNewName('');
+      setSimilarProducts([]);
+      setNewPackagingKey('dus');
+      setNewBaseUnitKey('eceran');
+      setNewFactor('24');
+      setNewUnitBarcode('');
+      setScanningUnitBarcode(false);
+      setNewSellPriceUnit('');
+      setNewBuyPriceUnit('');
+      setNewSellPricePack('');
+      setNewBuyPricePack('');
+      setNewMinStock('5');
+      setNewQty('1');
+      setNewExpiry('');
+      setNewBatchNo('');
+      setStep('unknown-new');
       setTimeout(() => nameInputRef.current?.focus(), 100);
     }
   };
@@ -199,13 +227,19 @@ export function ScanGate({ onConfirm, showOwnerPrice = false }: ScanGateProps) {
 
   const handleConfirmKnown = () => {
     if (!foundProduct) return;
+    const enteredBuy = parseRibuan(buyPrice);
+    const buyPriceUnit = foundFactor > 1
+      ? (enteredBuy > 0 ? Math.round(enteredBuy / foundFactor) : foundProduct.buy_price_last)
+      : (enteredBuy || foundProduct.buy_price_last || 0);
     onConfirm({
       product: foundProduct,
       barcode: scannedCode,
       unitId: foundUnit?.id ?? foundProduct.base_unit_id,
       factorToBase: foundFactor,
       qty: parseFloat(qty) || 1,
-      buyPrice: parseFloat(buyPrice) || 0,
+      buyPrice: buyPriceUnit,
+      buyPricePack: foundFactor > 1 ? (enteredBuy || buyPriceUnit * foundFactor) : undefined,
+      sellPricePack: foundFactor > 1 ? foundSellPricePack : undefined,
       batchNo,
       expiryDate,
       isNew: false,
@@ -231,27 +265,44 @@ export function ScanGate({ onConfirm, showOwnerPrice = false }: ScanGateProps) {
 
     const sku = 'SBM-' + Date.now().toString().slice(-6);
     const productId = newId();
-    const barcodeId = newId();
 
+    const sellPricePerUnit = parseRibuan(newSellPriceUnit);
+    const buyPricePerPack = parseRibuan(newBuyPricePack);
+    const sellPricePerPack = parseRibuan(newSellPricePack);
+    // HPP eceran diinput manual, atau jika kosong dihitung dari HPP dus / isi
+    const buyPricePerUnit = parseRibuan(newBuyPriceUnit) || (factor > 0 ? Math.round(buyPricePerPack / factor) : buyPricePerPack);
+
+    // Aturan harga: tidak boleh menjual di bawah harga beli
+    if (packOpt.needsConversion && buyPricePerPack > 0 && sellPricePerPack > 0 && sellPricePerPack < buyPricePerPack) {
+      return;
+    }
+    if (buyPricePerUnit > 0 && sellPricePerUnit > 0 && sellPricePerUnit < buyPricePerUnit) {
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
     const product: Product = {
       id: productId,
       sku,
       name: newName.trim(),
       category_id: newCatId,
-      brand: newBrand.trim(),
+      brand: '',
       base_unit_id: baseUnit.id,
-      buy_price_last: parseFloat(newBuyPriceNew) || 0,
-      sell_price: parseFloat(newSellPrice) || 0,
-      wholesale_price: parseFloat(newWholesale) || 0,
+      buy_price_last: buyPricePerUnit,
+      sell_price: sellPricePerUnit,
+      wholesale_price: 0,
       min_stock: parseFloat(newMinStock) || 5,
       track_expiry: true,
       active: true,
       photo_url: '',
-      created_at: new Date().toISOString(),
+      created_at: nowIso,
+      updated_at: nowIso,
+      updated_by: userId,
     };
 
-    const barcode: ProductBarcode = {
-      id: barcodeId,
+    // 1. Simpan barcode utama yang di-scan (bisa dus atau satuan)
+    const primaryBarcode: ProductBarcode = {
+      id: newId(),
       product_id: productId,
       barcode: scannedCode,
       unit_id: pkgUnit.id,
@@ -259,20 +310,37 @@ export function ScanGate({ onConfirm, showOwnerPrice = false }: ScanGateProps) {
     };
 
     await db.products.put(product);
-    await db.product_barcodes.put(barcode);
+    await db.product_barcodes.put(primaryBarcode);
 
-    // Daftarkan product_unit jika kemasan berbeda dari satuan dasar
+    const newBarcodesToAdd = [primaryBarcode];
+
+    // 2. Jika kemasan besar dan diinput barcode satuan, simpan juga barcode satuannya!
+    if (packOpt.needsConversion && newUnitBarcode.trim() && newUnitBarcode.trim() !== scannedCode) {
+      const unitBarcode: ProductBarcode = {
+        id: newId(),
+        product_id: productId,
+        barcode: newUnitBarcode.trim(),
+        unit_id: baseUnit.id,
+        qty_per_scan: 1,
+      };
+      await db.product_barcodes.put(unitBarcode);
+      newBarcodesToAdd.push(unitBarcode);
+    }
+
+    // 3. Daftarkan product_unit kemasan besar dengan faktor konversi & harga kemasan
     if (pkgUnit.id !== baseUnit.id) {
       await db.product_units.put({
         id: newId(),
         product_id: productId,
         unit_id: pkgUnit.id,
         factor_to_base: factor,
+        buy_price: buyPricePerPack,
+        sell_price: sellPricePerPack,
       });
     }
 
     setProducts((prev) => [...prev, product]);
-    setBarcodes((prev) => [...prev, barcode]);
+    setBarcodes((prev) => [...prev, ...newBarcodesToAdd]);
 
     onConfirm({
       product,
@@ -280,7 +348,9 @@ export function ScanGate({ onConfirm, showOwnerPrice = false }: ScanGateProps) {
       unitId: pkgUnit.id,
       factorToBase: factor,
       qty: parseFloat(newQty) || 1,
-      buyPrice: parseFloat(newBuyPriceNew) || 0,
+      buyPrice: buyPricePerUnit,
+      buyPricePack: packOpt.needsConversion ? buyPricePerPack : undefined,
+      sellPricePack: packOpt.needsConversion ? sellPricePerPack : undefined,
       batchNo: newBatchNo,
       expiryDate: newExpiry,
       isNew: true,
@@ -334,7 +404,8 @@ export function ScanGate({ onConfirm, showOwnerPrice = false }: ScanGateProps) {
 
   const inputCls = 'w-full h-[50px] px-4 rounded-2xl border border-stone-200 bg-stone-50 text-sm font-semibold text-stone-900 focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-100 focus:bg-white transition';
   const labelCls = 'block text-xs font-bold text-stone-500 uppercase tracking-widest mb-1.5';
-  const btnPrimary = 'w-full h-[52px] rounded-2xl font-bold text-white text-sm transition active:scale-[0.98]';
+  const btnSecondary = 'px-6 h-[52px] rounded-2xl font-bold text-sm transition active:scale-[0.98] shrink-0 bg-stone-200 text-stone-700';
+  const btnSubmit = 'flex-1 h-[52px] px-4 rounded-2xl font-bold text-white text-sm transition active:scale-[0.98] whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed';
 
   // ── STEP: scan ─────────────────────────────────────────────────────────────
   if (step === 'scan') {
@@ -383,9 +454,18 @@ export function ScanGate({ onConfirm, showOwnerPrice = false }: ScanGateProps) {
             </div>
             {showOwnerPrice && (
               <div>
-                <label class={labelCls}>Harga Beli (per {unitMap.get(foundProduct?.base_unit_id ?? '')?.name ?? 'pcs'})</label>
-                <input class={inputCls} type="number" inputMode="numeric" value={buyPrice}
-                  onInput={(e) => setBuyPrice((e.target as HTMLInputElement).value)} />
+                <label class={labelCls}>Harga Beli (per {foundUnit?.name ?? baseUnitName}) (Rp)</label>
+                <input
+                  class={`${inputCls} font-bold text-stone-800`}
+                  type="text"
+                  inputMode="numeric"
+                  value={buyPrice}
+                  onInput={(e) => {
+                    const raw = (e.target as HTMLInputElement).value;
+                    const num = parseRibuan(raw);
+                    setBuyPrice(num ? formatRibuan(num) : '');
+                  }}
+                />
               </div>
             )}
           </div>
@@ -404,33 +484,115 @@ export function ScanGate({ onConfirm, showOwnerPrice = false }: ScanGateProps) {
         </div>
 
         <div class="flex gap-3">
-          <button class={`${btnPrimary} bg-stone-200 text-stone-700`} onClick={() => setStep('scan')}>Batal</button>
+          <button class={btnSecondary} onClick={() => setStep('scan')}>Batal</button>
           <button
-            class={`${btnPrimary} flex-1`}
+            class={btnSubmit}
             style={{ background: 'linear-gradient(135deg,#92400e,#b45309)' }}
             onClick={handleConfirmKnown}
           >
-            Tambah ke Daftar
+            Simpan Barang Masuk
           </button>
         </div>
       </div>
     );
   }
 
-  // ── STEP: unknown-check (barcode baru, input nama) ────────────────────────
-  if (step === 'unknown-check') {
-    return (
-      <div class="flex flex-col gap-4 pb-4">
-        <div class="rounded-2xl border border-amber-200 bg-amber-50 p-4">
-          <div class="flex items-center gap-2 mb-1">
-            <span class="text-[10px] font-bold uppercase tracking-widest bg-amber-200 text-amber-800 px-2 py-0.5 rounded-full">Barcode Baru</span>
-            <span class="text-[10px] text-stone-400 font-mono">{scannedCode}</span>
-          </div>
-          <p class="text-sm text-amber-800 font-medium">Barcode ini belum terdaftar. Ketik nama produk untuk mendaftarkannya.</p>
+  // ── STEP: unknown-new (form produk baru lengkap dalam 1 pop-up) ─────────────
+  if (step === 'unknown-new') {
+    const packOpt = PACKAGING_OPTIONS.find((p) => p.key === newPackagingKey)!;
+    const baseUnitLabel = packagingKeyToUnitName(newBaseUnitKey);
+    const factorNum = parseFloat(newFactor) || 1;
+    const buyPackNum = parseRibuan(newBuyPricePack);
+    const sellPackNum = parseRibuan(newSellPricePack);
+    const effectiveBuyUnit = parseRibuan(newBuyPriceUnit) || (packOpt.needsConversion && factorNum > 0 ? Math.round(buyPackNum / factorNum) : 0);
+    const sellUnitNum = parseRibuan(newSellPriceUnit);
+
+    const packPriceInvalid = packOpt.needsConversion && buyPackNum > 0 && sellPackNum > 0 && sellPackNum < buyPackNum;
+    const unitPriceInvalid = effectiveBuyUnit > 0 && sellUnitNum > 0 && sellUnitNum < effectiveBuyUnit;
+    const hasPriceError = packPriceInvalid || unitPriceInvalid;
+
+    const eceranSection = (
+      <div class={packOpt.needsConversion ? 'border-t border-amber-200 pt-3.5 space-y-3' : 'rounded-2xl bg-stone-50 border border-stone-200 p-3.5 space-y-3'}>
+        <div class="text-xs font-bold text-stone-800">
+          Satuan Terkecil &amp; Harga Eceran ({baseUnitLabel})
         </div>
 
         <div>
-          <label class={labelCls}>Nama Produk</label>
+          <label class={labelCls}>Pilih Satuan Terkecil</label>
+          <select class={inputCls} value={newBaseUnitKey} onChange={(e) => setNewBaseUnitKey((e.target as HTMLSelectElement).value)}>
+            {PACKAGING_OPTIONS.filter((p) => !p.needsConversion).map((p) => (
+              <option key={p.key} value={p.key}>{p.label} — {p.hint}</option>
+            ))}
+          </select>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class={labelCls}>HPP / Beli per {baseUnitLabel} (Rp)</label>
+            <input
+              class={`${inputCls} font-bold text-stone-800`}
+              type="text"
+              inputMode="numeric"
+              value={newBuyPriceUnit}
+              placeholder="0"
+              onInput={(e) => {
+                const raw = (e.target as HTMLInputElement).value;
+                const num = parseRibuan(raw);
+                setNewBuyPriceUnit(num ? formatRibuan(num) : '');
+              }}
+            />
+          </div>
+          <div>
+            <label class={labelCls}>
+              Harga Jual per {baseUnitLabel} (Rp) <span class="text-rose-500">*</span>
+            </label>
+            <input
+              class={`${inputCls} font-bold ${unitPriceInvalid ? 'border-rose-500 text-rose-700 bg-rose-50' : 'text-amber-800'}`}
+              type="text"
+              inputMode="numeric"
+              value={newSellPriceUnit}
+              placeholder="0"
+              onInput={(e) => {
+                const raw = (e.target as HTMLInputElement).value;
+                const num = parseRibuan(raw);
+                setNewSellPriceUnit(num ? formatRibuan(num) : '');
+              }}
+            />
+          </div>
+        </div>
+
+        {unitPriceInvalid && (
+          <div class="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700">
+            Harga jual per {baseUnitLabel} tidak boleh di bawah harga beli (Rp {formatRibuan(effectiveBuyUnit)}).
+          </div>
+        )}
+
+        <div>
+          <label class={labelCls}>Stok Minimum Peringatan</label>
+          <input
+            class={inputCls}
+            type="number"
+            inputMode="numeric"
+            value={newMinStock}
+            onInput={(e) => setNewMinStock((e.target as HTMLInputElement).value)}
+          />
+        </div>
+      </div>
+    );
+
+    return (
+      <div class="flex flex-col gap-4 pb-6">
+        <div class="rounded-2xl border border-amber-200 bg-amber-50 p-3">
+          <div class="flex items-center gap-2 mb-0.5">
+            <span class="text-[10px] font-bold uppercase tracking-widest bg-amber-200 text-amber-800 px-2 py-0.5 rounded-full">Barcode Baru</span>
+            <span class="text-[10px] text-amber-700 font-mono">{scannedCode}</span>
+          </div>
+          <p class="text-xs text-amber-800 font-medium">Lengkapi data produk baru untuk mendaftarkannya.</p>
+        </div>
+
+        {/* 1. Merek / Nama Barang (opsi pertama) */}
+        <div>
+          <label class={labelCls}>Merek / Nama Barang</label>
           <input
             ref={nameInputRef}
             class={inputCls}
@@ -442,7 +604,7 @@ export function ScanGate({ onConfirm, showOwnerPrice = false }: ScanGateProps) {
           />
         </div>
 
-        {/* Peringatan produk mirip */}
+        {/* Peringatan produk mirip (anti-duplikasi) */}
         {similarProducts.length > 0 && (
           <div class="rounded-2xl border border-rose-200 bg-rose-50 p-3 flex flex-col gap-2">
             <p class="text-xs font-bold text-rose-700">Produk dengan nama serupa sudah ada. Apakah barcode ini kemasan lain dari produk berikut?</p>
@@ -470,141 +632,205 @@ export function ScanGate({ onConfirm, showOwnerPrice = false }: ScanGateProps) {
           </div>
         )}
 
-        <div class="flex gap-3">
-          <button class={`${btnPrimary} bg-stone-200 text-stone-700`} onClick={() => setStep('scan')}>Batal</button>
-          <button
-            class={`${btnPrimary} flex-1`}
-            style={{ background: 'linear-gradient(135deg,#92400e,#b45309)', opacity: newName.trim().length < 2 ? 0.5 : 1 }}
-            disabled={newName.trim().length < 2}
-            onClick={() => { setStep('unknown-new'); }}
-          >
-            Ini Produk Baru
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  // ── STEP: unknown-new (form produk baru lengkap) ──────────────────────────
-  if (step === 'unknown-new') {
-    const packOpt = PACKAGING_OPTIONS.find((p) => p.key === newPackagingKey)!;
-    const baseUnitLabel = packagingKeyToUnitName(newBaseUnitKey);
-
-    return (
-      <div class="flex flex-col gap-4 pb-6">
-        <div class="rounded-2xl border border-amber-200 bg-amber-50 p-3">
-          <p class="text-xs font-bold text-amber-800">Daftarkan produk baru: <span class="text-amber-900">{newName}</span></p>
-          <p class="text-[10px] text-amber-700 mt-0.5">Barcode: {scannedCode}</p>
-        </div>
-
-        {/* Kategori & Merek */}
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class={labelCls}>Kategori</label>
-            <select class={inputCls} value={newCatId} onChange={(e) => setNewCatId((e.target as HTMLSelectElement).value)}>
-              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </div>
-          <div>
-            <label class={labelCls}>Merek (opsional)</label>
-            <input class={inputCls} type="text" value={newBrand} placeholder="Bogasari, Anchor..."
-              onInput={(e) => setNewBrand((e.target as HTMLInputElement).value)} />
-          </div>
-        </div>
-
-        {/* Satuan dasar */}
+        {/* 2. Kategori */}
         <div>
-          <label class={labelCls}>Satuan Dasar Produk Ini</label>
-          <select class={inputCls} value={newBaseUnitKey} onChange={(e) => setNewBaseUnitKey((e.target as HTMLSelectElement).value)}>
-            {PACKAGING_OPTIONS.filter(p => !p.needsConversion).map((p) => (
-              <option key={p.key} value={p.key}>{p.label} — {p.hint}</option>
-            ))}
+          <label class={labelCls}>Kategori</label>
+          <select class={inputCls} value={newCatId} onChange={(e) => setNewCatId((e.target as HTMLSelectElement).value)}>
+            {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </div>
 
-        {/* Kemasan barcode ini */}
+        {/* 3. Kemasan barcode ini (Dus/Karton, Pack, Karung, atau Eceran) */}
         <div>
-          <label class={labelCls}>Barcode ini mewakili kemasan apa?</label>
-          <select class={inputCls} value={newPackagingKey} onChange={(e) => setNewPackagingKey((e.target as HTMLSelectElement).value)}>
+          <label class={labelCls}>Barcode yang Di-scan Ini Mewakili Kemasan Apa?</label>
+          <select
+            class={`${inputCls} font-bold text-stone-800`}
+            value={newPackagingKey}
+            onChange={(e) => {
+              const val = (e.target as HTMLSelectElement).value;
+              setNewPackagingKey(val);
+              if (val === 'dus') setNewFactor('24');
+              else if (val === 'lusin') setNewFactor('12');
+              else if (val === 'pack') setNewFactor('10');
+            }}
+          >
             {PACKAGING_OPTIONS.map((p) => (
               <option key={p.key} value={p.key}>{p.label} — {p.hint}</option>
             ))}
           </select>
         </div>
 
-        {/* Konversi jika kemasan bukan satuan dasar */}
+        {/* 4. Rincian Kemasan Besar jika Dus/Pack/Karung */}
         {packOpt.needsConversion && (
-          <div class="rounded-2xl bg-blue-50 border border-blue-200 p-3 flex flex-col gap-2">
-            <p class="text-xs font-bold text-blue-800">
-              1 {packOpt.label} = berapa {baseUnitLabel}?
-            </p>
-            {packOpt.defaultFactor ? (
-              <p class="text-xs text-blue-700">Sudah otomatis: 1 {packOpt.label} = {packOpt.defaultFactor} {baseUnitLabel}</p>
-            ) : (
-              <input class={inputCls} type="number" inputMode="numeric" value={newFactor} min="1"
-                placeholder={`Contoh: 1 ${packOpt.label} = 25 ${baseUnitLabel}`}
-                onInput={(e) => setNewFactor((e.target as HTMLInputElement).value)} />
+          <div class="rounded-2xl bg-amber-50/70 border border-amber-200 p-3.5 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-amber-900">Rincian Kemasan Besar ({packOpt.label})</span>
+              <span class="text-[11px] font-semibold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">
+                1 {packOpt.label} = {newFactor} {baseUnitLabel}
+              </span>
+            </div>
+
+            <div>
+              <label class={labelCls}>Isi per 1 {packOpt.label} (dalam satuan {baseUnitLabel})</label>
+              <input
+                class={inputCls}
+                type="number"
+                inputMode="numeric"
+                value={newFactor}
+                min="1"
+                placeholder={`Contoh: 1 ${packOpt.label} = 24 ${baseUnitLabel}`}
+                onInput={(e) => setNewFactor((e.target as HTMLInputElement).value)}
+              />
+            </div>
+
+            {/* Harga Beli (HPP) & Harga Jual per 1 Kemasan Besar (Dus) */}
+            <div class="grid grid-cols-2 gap-3 pt-1">
+              <div>
+                <label class={labelCls}>HPP / Beli per 1 {packOpt.label} (Rp)</label>
+                <input
+                  class={`${inputCls} font-bold text-stone-800`}
+                  type="text"
+                  inputMode="numeric"
+                  value={newBuyPricePack}
+                  placeholder="0"
+                  onInput={(e) => {
+                    const raw = (e.target as HTMLInputElement).value;
+                    const num = parseRibuan(raw);
+                    setNewBuyPricePack(num ? formatRibuan(num) : '');
+                  }}
+                />
+              </div>
+              <div>
+                <label class={labelCls}>Harga Jual per 1 {packOpt.label} (Rp)</label>
+                <input
+                  class={`${inputCls} font-bold ${packPriceInvalid ? 'border-rose-500 text-rose-700 bg-rose-50' : 'text-amber-800'}`}
+                  type="text"
+                  inputMode="numeric"
+                  value={newSellPricePack}
+                  placeholder="0"
+                  onInput={(e) => {
+                    const raw = (e.target as HTMLInputElement).value;
+                    const num = parseRibuan(raw);
+                    setNewSellPricePack(num ? formatRibuan(num) : '');
+                  }}
+                />
+              </div>
+            </div>
+
+            {packPriceInvalid && (
+              <div class="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700">
+                Harga jual per {packOpt.label} tidak boleh di bawah HPP/beli (Rp {formatRibuan(buyPackNum)}).
+              </div>
             )}
+
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <label class={labelCls}>Barcode Satuan Eceran ({baseUnitLabel}) — Opsional</label>
+                <button
+                  type="button"
+                  onClick={() => setScanningUnitBarcode((v) => !v)}
+                  class="text-xs font-bold text-amber-800 bg-amber-100 hover:bg-amber-200 px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer transition"
+                >
+                  <Icon name="barcode" className="w-3.5 h-3.5" />
+                  <span>{scanningUnitBarcode ? 'Tutup Scanner' : 'Scan Barcode Satuan'}</span>
+                </button>
+              </div>
+
+              {scanningUnitBarcode ? (
+                <div class="bg-white p-3 rounded-xl border border-amber-300 shadow-inner mb-2 space-y-2">
+                  <div class="text-[11px] text-stone-500 font-medium">Arahkan kamera ke barcode satuan/eceran:</div>
+                  <Scanner
+                    onScan={(scanned) => {
+                      setNewUnitBarcode(scanned);
+                      setScanningUnitBarcode(false);
+                    }}
+                    placeholder="Scan barcode satuan..."
+                  />
+                </div>
+              ) : (
+                <div class="relative">
+                  <input
+                    class={`${inputCls} pr-10 font-mono`}
+                    type="text"
+                    value={newUnitBarcode}
+                    placeholder="Scan / ketik barcode satuan eceran..."
+                    onInput={(e) => setNewUnitBarcode((e.target as HTMLInputElement).value)}
+                  />
+                  {newUnitBarcode && (
+                    <button
+                      type="button"
+                      onClick={() => setNewUnitBarcode('')}
+                      class="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600"
+                    >
+                      <Icon name="close" className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              )}
+              <span class="text-[10px] text-stone-500 mt-1 block">
+                Jika diisi, kasir bisa scan barcode dus untuk jual per dus, atau scan barcode satuan untuk jual per pcs!
+              </span>
+            </div>
+
+            {/* Langsung di bawah Barcode Satuan Eceran */}
+            {eceranSection}
           </div>
         )}
 
-        {/* Harga */}
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class={labelCls}>Harga Beli (per {baseUnitLabel})</label>
-            <input class={inputCls} type="number" inputMode="numeric" value={newBuyPriceNew}
-              onInput={(e) => setNewBuyPriceNew((e.target as HTMLInputElement).value)} />
-          </div>
-          <div>
-            <label class={labelCls}>Harga Jual (per {baseUnitLabel})</label>
-            <input class={inputCls} type="number" inputMode="numeric" value={newSellPrice}
-              onInput={(e) => setNewSellPrice((e.target as HTMLInputElement).value)} />
-          </div>
-        </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class={labelCls}>Harga Grosir (opsional)</label>
-            <input class={inputCls} type="number" inputMode="numeric" value={newWholesale}
-              onInput={(e) => setNewWholesale((e.target as HTMLInputElement).value)} />
-          </div>
-          <div>
-            <label class={labelCls}>Stok Minimum Peringatan</label>
-            <input class={inputCls} type="number" inputMode="numeric" value={newMinStock}
-              onInput={(e) => setNewMinStock((e.target as HTMLInputElement).value)} />
-          </div>
-        </div>
+        {/* Jika kemasan bukan dus/pack, tampilkan bagian satuan terkecil di sini */}
+        {!packOpt.needsConversion && eceranSection}
 
-        {/* Stok awal dari scan ini */}
-        <div class="rounded-2xl bg-stone-50 border border-stone-200 p-3 flex flex-col gap-3">
-          <p class="text-xs font-bold text-stone-700">Jumlah yang baru saja masuk dari scan ini:</p>
+        {/* 7. Jumlah yang baru saja masuk */}
+        <div class="rounded-2xl bg-stone-50 border border-stone-200 p-3.5 space-y-3">
+          <p class="text-xs font-bold text-stone-800">Jumlah Yang Diterima Sekarang:</p>
           <div class="grid grid-cols-2 gap-3">
             <div>
-              <label class={labelCls}>Jumlah</label>
-              <input class={inputCls} type="number" inputMode="numeric" value={newQty} min="1"
-                onInput={(e) => setNewQty((e.target as HTMLInputElement).value)} />
-              <span class="text-[10px] text-stone-400 mt-1 block">dalam satuan: {packOpt.label}</span>
+              <label class={labelCls}>Jumlah Masuk ({packOpt.label})</label>
+              <input
+                class={`${inputCls} font-bold text-amber-800`}
+                type="number"
+                inputMode="numeric"
+                value={newQty}
+                min="1"
+                onInput={(e) => setNewQty((e.target as HTMLInputElement).value)}
+              />
+              {packOpt.needsConversion && (
+                <span class="text-[10px] text-stone-500 mt-1 block">
+                  = {(parseFloat(newQty) || 0) * (parseFloat(newFactor) || 1)} {baseUnitLabel}
+                </span>
+              )}
             </div>
             <div>
               <label class={labelCls}>Tgl. Kedaluwarsa</label>
-              <input class={inputCls} type="date" value={newExpiry}
-                onInput={(e) => setNewExpiry((e.target as HTMLInputElement).value)} />
+              <input
+                class={inputCls}
+                type="date"
+                value={newExpiry}
+                onInput={(e) => setNewExpiry((e.target as HTMLInputElement).value)}
+              />
             </div>
           </div>
           <div>
             <label class={labelCls}>No. Batch (opsional)</label>
-            <input class={inputCls} type="text" value={newBatchNo} placeholder="misal: B2412"
-              onInput={(e) => setNewBatchNo((e.target as HTMLInputElement).value)} />
+            <input
+              class={inputCls}
+              type="text"
+              value={newBatchNo}
+              placeholder="Contoh: B2412"
+              onInput={(e) => setNewBatchNo((e.target as HTMLInputElement).value)}
+            />
           </div>
         </div>
 
         <div class="flex gap-3">
-          <button class={`${btnPrimary} bg-stone-200 text-stone-700`} onClick={() => setStep('unknown-check')}>Kembali</button>
+          <button class={btnSecondary} onClick={() => setStep('scan')}>Batal</button>
           <button
-            class={`${btnPrimary} flex-1`}
+            class={btnSubmit}
             style={{ background: 'linear-gradient(135deg,#92400e,#b45309)' }}
+            disabled={!newName.trim() || hasPriceError}
             onClick={handleSaveNewProduct}
           >
-            Daftarkan & Tambah
+            Simpan Produk Baru
           </button>
         </div>
       </div>
@@ -656,13 +882,13 @@ export function ScanGate({ onConfirm, showOwnerPrice = false }: ScanGateProps) {
         </div>
 
         <div class="flex gap-3">
-          <button class={`${btnPrimary} bg-stone-200 text-stone-700`} onClick={() => setStep('unknown-check')}>Kembali</button>
+          <button class={btnSecondary} onClick={() => setStep('unknown-new')}>Kembali</button>
           <button
-            class={`${btnPrimary} flex-1`}
+            class={btnSubmit}
             style={{ background: 'linear-gradient(135deg,#059669,#047857)' }}
             onClick={handleMerge}
           >
-            Gabungkan & Tambah
+            Gabungkan &amp; Simpan
           </button>
         </div>
       </div>

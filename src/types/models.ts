@@ -35,6 +35,12 @@ export interface Product {
   active: boolean;
   photo_url?: string;
   created_at: string;
+  updated_at?: string;
+  updated_by?: string;
+  last_audit_status?: 'sesuai' | 'hilang';
+  last_audit_lost_qty?: number;
+  last_audit_at?: string;
+  last_audit_by?: string;
 }
 
 export interface ProductBarcode {
@@ -50,6 +56,8 @@ export interface ProductUnit {
   product_id: string;
   unit_id: string;
   factor_to_base: number;
+  buy_price?: number;
+  sell_price?: number;
 }
 
 export interface Supplier {
@@ -155,6 +163,10 @@ export interface StockMovement {
   created_by: string;
   created_at: string;
   synced: boolean;
+  reported_qty?: number;
+  resolved?: boolean;
+  resolved_at?: string;
+  resolved_by?: string;
 }
 
 export interface SettingItem {

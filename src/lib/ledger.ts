@@ -57,6 +57,7 @@ export async function recordReceipt(params: {
     unitId: string;
     qty: number;
     buyPrice: number;
+    keepUnitBuyPrice?: boolean;
     batchNo: string;
     expiryDate?: string;
   }>;
@@ -125,9 +126,11 @@ export async function recordReceipt(params: {
           synced: false,
         });
 
-        await db.products.update(item.productId, {
-          buy_price_last: buyPricePerBase,
-        });
+        if (!item.keepUnitBuyPrice) {
+          await db.products.update(item.productId, {
+            buy_price_last: buyPricePerBase,
+          });
+        }
       }
 
       await db.receipts.add({
@@ -457,6 +460,339 @@ export async function voidSale(params: {
         entity: 'sale',
         entity_id: params.saleId,
         detail: `Void ${sale.invoice_no}: ${params.reason.trim()}`,
+        created_at: now,
+      });
+    }
+  );
+}
+
+/** Catat aktivitas admin ke audit_logs agar tampil di Riwayat Aktivitas */
+export async function logAudit(params: {
+  userId: string;
+  action: string;
+  entity: string;
+  entityId: string;
+  detail: string;
+}): Promise<void> {
+  await db.audit_logs.add({
+    id: newId(),
+    user_id: params.userId,
+    action: params.action,
+    entity: params.entity,
+    entity_id: params.entityId,
+    detail: params.detail,
+    created_at: new Date().toISOString(),
+  });
+}
+
+/** Admin: hapus transaksi kasir, kembalikan stok, dan catat di Riwayat Aktivitas */
+export async function deleteSale(params: {
+  saleId: string;
+  userId: string;
+  reason: string;
+}): Promise<void> {
+  const now = new Date().toISOString();
+  await db.transaction(
+    'rw',
+    [db.sales, db.sale_items, db.stock_movements, db.stock_batches, db.audit_logs],
+    async () => {
+      const sale = await db.sales.get(params.saleId);
+      if (!sale) return;
+
+      const items = await db.sale_items.where('sale_id').equals(params.saleId).toArray();
+      const movements: StockMovement[] = [];
+
+      if (sale.status !== 'void') {
+        for (const item of items) {
+          movements.push({
+            id: newId(),
+            product_id: item.product_id,
+            batch_id: item.batch_id,
+            type: 'return_in',
+            qty_base: item.qty_base,
+            ref_type: 'delete_sale',
+            ref_id: params.saleId,
+            reason: `Hapus transaksi ${sale.invoice_no}: ${params.reason.trim() || 'Dihapus Admin'}`,
+            created_by: params.userId,
+            created_at: now,
+            synced: false,
+          });
+
+          if (item.batch_id) {
+            const batch = await db.stock_batches.get(item.batch_id);
+            if (batch) {
+              await db.stock_batches.update(batch.id, {
+                qty_remaining_base: batch.qty_remaining_base + item.qty_base,
+              });
+            }
+          }
+        }
+      }
+
+      if (movements.length > 0) {
+        await db.stock_movements.bulkAdd(movements);
+      }
+      await db.sale_items.where('sale_id').equals(params.saleId).delete();
+      await db.sales.delete(params.saleId);
+      await db.audit_logs.add({
+        id: newId(),
+        user_id: params.userId,
+        action: 'hapus',
+        entity: 'sale',
+        entity_id: params.saleId,
+        detail: `Hapus transaksi kasir ${sale.invoice_no} (${params.reason.trim() || 'Koreksi Admin'})`,
+        created_at: now,
+      });
+    }
+  );
+}
+
+/** Admin: edit item barang masuk, sesuaikan stok batch, dan catat di Riwayat Aktivitas */
+export async function updateReceiptItem(params: {
+  itemId: string;
+  newQty: number;
+  newBuyPrice: number;
+  newBatchNo: string;
+  newExpiryDate?: string;
+  userId: string;
+  productName: string;
+}): Promise<void> {
+  const now = new Date().toISOString();
+  await db.transaction(
+    'rw',
+    [db.receipts, db.receipt_items, db.stock_batches, db.stock_movements, db.product_units, db.products, db.audit_logs],
+    async () => {
+      const item = await db.receipt_items.get(params.itemId);
+      if (!item) return;
+
+      const factor = await getUnitFactor(item.product_id, item.unit_id);
+      const newQtyBase = params.newQty * factor;
+      const diffBase = newQtyBase - item.qty_base;
+      const buyPerBase = factor > 0 ? params.newBuyPrice / factor : params.newBuyPrice;
+
+      await db.receipt_items.update(item.id, {
+        qty: params.newQty,
+        qty_base: newQtyBase,
+        buy_price: params.newBuyPrice,
+        batch_no: params.newBatchNo,
+        expiry_date: params.newExpiryDate || undefined,
+      });
+
+      const batch = await db.stock_batches.where('receipt_item_id').equals(item.id).first();
+      if (batch) {
+        await db.stock_batches.update(batch.id, {
+          qty_remaining_base: Math.max(0, batch.qty_remaining_base + diffBase),
+          buy_price: buyPerBase,
+          batch_no: params.newBatchNo || batch.batch_no,
+          expiry_date: params.newExpiryDate || undefined,
+        });
+      }
+
+      // Recalculate receipt total
+      const allItems = await db.receipt_items.where('receipt_id').equals(item.receipt_id).toArray();
+      const newTotal = allItems.reduce((sum, x) => sum + x.qty * x.buy_price, 0);
+      await db.receipts.update(item.receipt_id, { total: newTotal, paid: newTotal });
+
+      if (diffBase !== 0) {
+        await db.stock_movements.add({
+          id: newId(),
+          product_id: item.product_id,
+          batch_id: batch?.id,
+          type: 'adjust',
+          qty_base: diffBase,
+          ref_type: 'edit_receipt',
+          ref_id: item.receipt_id,
+          reason: `Edit barang masuk (${params.productName})`,
+          created_by: params.userId,
+          created_at: now,
+          synced: false,
+        });
+      }
+
+      await db.audit_logs.add({
+        id: newId(),
+        user_id: params.userId,
+        action: 'edit',
+        entity: 'receipt_item',
+        entity_id: item.id,
+        detail: `Edit barang masuk ${params.productName}: qty ${item.qty} -> ${params.newQty}, HPP Rp ${params.newBuyPrice.toLocaleString('id-ID')}`,
+        created_at: now,
+      });
+    }
+  );
+}
+
+/** Admin: hapus item barang masuk, kurangi stok batch, dan catat di Riwayat Aktivitas */
+export async function deleteReceiptItem(params: {
+  itemId: string;
+  userId: string;
+  productName: string;
+}): Promise<void> {
+  const now = new Date().toISOString();
+  await db.transaction(
+    'rw',
+    [db.receipts, db.receipt_items, db.stock_batches, db.stock_movements, db.audit_logs],
+    async () => {
+      const item = await db.receipt_items.get(params.itemId);
+      if (!item) return;
+
+      const batch = await db.stock_batches.where('receipt_item_id').equals(item.id).first();
+      if (batch) {
+        await db.stock_batches.update(batch.id, {
+          qty_remaining_base: Math.max(0, batch.qty_remaining_base - item.qty_base),
+        });
+      }
+
+      await db.stock_movements.add({
+        id: newId(),
+        product_id: item.product_id,
+        batch_id: batch?.id,
+        type: 'adjust',
+        qty_base: -item.qty_base,
+        ref_type: 'delete_receipt',
+        ref_id: item.receipt_id,
+        reason: `Hapus barang masuk (${params.productName})`,
+        created_by: params.userId,
+        created_at: now,
+        synced: false,
+      });
+
+      await db.receipt_items.delete(item.id);
+      const remaining = await db.receipt_items.where('receipt_id').equals(item.receipt_id).toArray();
+      if (remaining.length === 0) {
+        await db.receipts.delete(item.receipt_id);
+      } else {
+        const newTotal = remaining.reduce((sum, x) => sum + x.qty * x.buy_price, 0);
+        await db.receipts.update(item.receipt_id, { total: newTotal, paid: newTotal });
+      }
+
+      await db.audit_logs.add({
+        id: newId(),
+        user_id: params.userId,
+        action: 'hapus',
+        entity: 'receipt_item',
+        entity_id: item.id,
+        detail: `Hapus barang masuk ${params.productName} (qty ${item.qty})`,
+        created_at: now,
+      });
+    }
+  );
+}
+
+/** Cek audit stok cepat dari menu Barang & Stok (bisa dikerjakan siapa saja: Sesuai atau Hilang) */
+export async function recordQuickAudit(params: {
+  productId: string;
+  status: 'sesuai' | 'hilang';
+  lostQty?: number;
+  note?: string;
+  userId: string;
+}): Promise<void> {
+  const now = new Date().toISOString();
+  const lost = params.status === 'hilang' ? Math.max(0, params.lostQty ?? 0) : 0;
+  if (params.status === 'hilang' && lost <= 0) {
+    throw new Error('Masukkan jumlah barang yang hilang (> 0)');
+  }
+
+  await db.transaction(
+    'rw',
+    [db.products, db.stock_movements, db.audit_logs],
+    async () => {
+      const prod = await db.products.get(params.productId);
+      const prodName = prod?.name ?? 'Produk';
+
+      await db.products.update(params.productId, {
+        last_audit_status: params.status,
+        last_audit_lost_qty: lost,
+        last_audit_at: now,
+        last_audit_by: params.userId,
+        updated_at: now,
+        updated_by: params.userId,
+      });
+
+      const reasonText =
+        params.status === 'sesuai'
+          ? `Audit Stok: Sesuai${params.note?.trim() ? ` (${params.note.trim()})` : ''}`
+          : `Laporan Hilang: ${lost} satuan${params.note?.trim() ? ` (${params.note.trim()})` : ''}`;
+
+      // Catat laporan hilang tanpa memotong stok dulu (qty_base = 0, resolved = false)
+      await db.stock_movements.add({
+        id: newId(),
+        product_id: params.productId,
+        type: params.status === 'sesuai' ? 'opname' : 'adjust',
+        qty_base: 0,
+        ref_type: params.status === 'sesuai' ? 'quick_audit' : 'kehilangan',
+        ref_id: params.productId,
+        reason: reasonText,
+        created_by: params.userId,
+        created_at: now,
+        synced: false,
+        reported_qty: params.status === 'hilang' ? lost : undefined,
+        resolved: params.status === 'hilang' ? false : undefined,
+      });
+
+      await db.audit_logs.add({
+        id: newId(),
+        user_id: params.userId,
+        action: params.status === 'sesuai' ? 'audit_sesuai' : 'lapor_hilang',
+        entity: 'product',
+        entity_id: params.productId,
+        detail: `${prodName} — ${reasonText}`,
+        created_at: now,
+      });
+    }
+  );
+}
+
+/** Admin: proses catatan kehilangan & kurangi stok sistem dari menu Catatan Kehilangan */
+export async function resolveLossMovement(params: {
+  movementId: string;
+  userId: string;
+}): Promise<void> {
+  const now = new Date().toISOString();
+  await db.transaction(
+    'rw',
+    [db.products, db.stock_batches, db.stock_movements, db.audit_logs],
+    async () => {
+      const m = await db.stock_movements.get(params.movementId);
+      if (!m || m.resolved) return;
+
+      const lost = m.reported_qty ?? Math.abs(m.qty_base);
+      if (lost <= 0) return;
+
+      const prod = await db.products.get(m.product_id);
+      const prodName = prod?.name ?? 'Produk';
+
+      const batches = sortBatchesFEFO(
+        await db.stock_batches
+          .where('product_id')
+          .equals(m.product_id)
+          .filter((b) => b.qty_remaining_base > 0)
+          .toArray()
+      );
+      let remainingToDeduct = lost;
+      for (const b of batches) {
+        if (remainingToDeduct <= 0) break;
+        const take = Math.min(b.qty_remaining_base, remainingToDeduct);
+        await db.stock_batches.update(b.id, {
+          qty_remaining_base: b.qty_remaining_base - take,
+        });
+        remainingToDeduct -= take;
+      }
+
+      await db.stock_movements.update(m.id, {
+        qty_base: -lost,
+        resolved: true,
+        resolved_at: now,
+        resolved_by: params.userId,
+      });
+
+      await db.audit_logs.add({
+        id: newId(),
+        user_id: params.userId,
+        action: 'potong_stok_hilang',
+        entity: 'product',
+        entity_id: m.product_id,
+        detail: `Potong stok hilang ${prodName}: -${lost} satuan`,
         created_at: now,
       });
     }

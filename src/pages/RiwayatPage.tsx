@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'preact/hooks';
 import { db } from '../lib/db';
 import { formatDateTimeFull, formatQty, formatRupiah } from '../lib/format';
-import type { Product, Sale, StockMovement, Unit, User } from '../types/models';
+import type { AuditLog, Product, Sale, StockMovement, Unit, User } from '../types/models';
 import { Icon } from '../components/Icon';
 
-type RiwayatFilter = 'all' | 'sale' | 'in' | 'adjust';
+type RiwayatFilter = 'all' | 'sale' | 'in' | 'adjust' | 'admin';
 
 interface RiwayatItem {
   id: string;
-  type: 'sale' | 'in' | 'adjust';
+  type: 'sale' | 'in' | 'adjust' | 'admin';
   title: string;
   subtitle: string;
   qtyText: string;
@@ -25,8 +25,9 @@ export function RiwayatPage() {
 
   const loadData = async () => {
     setLoading(true);
-    const [movs, prods, units, users, sales] = await Promise.all([
+    const [movs, audits, prods, units, users, sales] = await Promise.all([
       db.stock_movements.orderBy('created_at').reverse().toArray(),
+      db.audit_logs.orderBy('created_at').reverse().toArray(),
       db.products.toArray(),
       db.units.toArray(),
       db.users.toArray(),
@@ -38,10 +39,10 @@ export function RiwayatPage() {
     const userMap = new Map<string, User>(users.map((u) => [u.id, u]));
     const saleMap = new Map<string, Sale>(sales.map((s) => [s.id, s]));
 
-    const mapped: RiwayatItem[] = movs.map((m: StockMovement) => {
+    const mappedMovs: RiwayatItem[] = movs.map((m: StockMovement) => {
       const prod = prodMap.get(m.product_id);
       const unitName = prod ? unitMap.get(prod.base_unit_id)?.name ?? 'pcs' : 'pcs';
-      const actor = userMap.get(m.created_by)?.name ?? m.created_by ?? 'Sistem';
+      const actor = userMap.get(m.created_by)?.name ?? 'Admin / Petugas';
       const isSale = m.type === 'out' || (m.qty_base < 0 && m.ref_type === 'sale');
       const isIn = m.type === 'in' || (m.qty_base > 0 && m.ref_type === 'receive');
       const itemType: 'sale' | 'in' | 'adjust' = isSale ? 'sale' : isIn ? 'in' : 'adjust';
@@ -54,7 +55,7 @@ export function RiwayatPage() {
 
       const sign = m.qty_base > 0 ? '+' : '';
       return {
-        id: m.id,
+        id: `mov-${m.id}`,
         type: itemType,
         title: prod?.name ?? 'Produk',
         subtitle,
@@ -65,7 +66,24 @@ export function RiwayatPage() {
       };
     });
 
-    setItems(mapped);
+    const mappedAudits: RiwayatItem[] = audits.map((a: AuditLog) => {
+      const actor = userMap.get(a.user_id)?.name ?? 'Admin / Petugas';
+      return {
+        id: `aud-${a.id}`,
+        type: 'admin',
+        title: `${a.action.toUpperCase()} — ${a.entity}`,
+        subtitle: '',
+        qtyText: 'Admin',
+        actorName: actor,
+        timestamp: a.created_at,
+        note: a.detail,
+      };
+    });
+
+    const merged = [...mappedMovs, ...mappedAudits].sort((a, b) =>
+      b.timestamp.localeCompare(a.timestamp)
+    );
+    setItems(merged);
     setLoading(false);
   };
 
@@ -90,6 +108,7 @@ export function RiwayatPage() {
     ['sale', 'Penjualan'],
     ['in', 'Barang Masuk'],
     ['adjust', 'Koreksi / Opname'],
+    ['admin', 'Aktivitas Admin'],
   ];
 
   return (
@@ -143,12 +162,16 @@ export function RiwayatPage() {
                 ? 'bg-amber-100 text-amber-800'
                 : item.type === 'in'
                 ? 'bg-emerald-100 text-emerald-800'
+                : item.type === 'admin'
+                ? 'bg-purple-100 text-purple-800'
                 : 'bg-blue-100 text-blue-800';
             const badgeLabel =
               item.type === 'sale'
                 ? 'Penjualan'
                 : item.type === 'in'
                 ? 'Barang Masuk'
+                : item.type === 'admin'
+                ? 'Aktivitas Admin'
                 : 'Koreksi / Opname';
 
             return (
@@ -174,6 +197,8 @@ export function RiwayatPage() {
                         ? 'text-emerald-700'
                         : item.type === 'sale'
                         ? 'text-amber-700'
+                        : item.type === 'admin'
+                        ? 'text-purple-700'
                         : 'text-blue-700'
                     }`}
                   >

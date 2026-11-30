@@ -313,3 +313,108 @@ export async function fullSync(): Promise<{ pulled: string[]; pushed: number }> 
 
   return { pulled, pushed };
 }
+
+// ─────────────────────────────────────────────────────────────
+// REALTIME WEBSOCKET: Tangkap perubahan dari perangkat lain instan (< 0.5 detik)
+// ─────────────────────────────────────────────────────────────
+
+export function subscribeRealtime(onUpdate?: () => void): () => void {
+  const supabase = getSupabase();
+  const channel = supabase
+    .channel('db-realtime-sync')
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'categories' },
+      async (payload) => {
+        if (payload.eventType === 'DELETE') {
+          await db.categories.delete(payload.old.id);
+        } else {
+          await db.categories.put(payload.new as any);
+        }
+        onUpdate?.();
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'units' },
+      async (payload) => {
+        if (payload.eventType === 'DELETE') {
+          await db.units.delete(payload.old.id);
+        } else {
+          await db.units.put(payload.new as any);
+        }
+        onUpdate?.();
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'products' },
+      async (payload) => {
+        if (payload.eventType === 'DELETE') {
+          await db.products.delete(payload.old.id);
+        } else {
+          await db.products.put(payload.new as any);
+        }
+        onUpdate?.();
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'product_barcodes' },
+      async (payload) => {
+        if (payload.eventType === 'DELETE') {
+          await db.product_barcodes.delete(payload.old.id);
+        } else {
+          await db.product_barcodes.put(payload.new as any);
+        }
+        onUpdate?.();
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'stock_movements' },
+      async (payload) => {
+        if (payload.eventType !== 'DELETE') {
+          await db.stock_movements.put({ ...(payload.new as any), synced: true });
+        }
+        onUpdate?.();
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'stock_batches' },
+      async (payload) => {
+        if (payload.eventType === 'DELETE') {
+          await db.stock_batches.delete(payload.old.id);
+        } else {
+          await db.stock_batches.put(payload.new as any);
+        }
+        onUpdate?.();
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'sales' },
+      async (payload) => {
+        if (payload.eventType !== 'DELETE') {
+          await db.sales.put(payload.new as any);
+        }
+        onUpdate?.();
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'receipts' },
+      async (payload) => {
+        if (payload.eventType !== 'DELETE') {
+          await db.receipts.put(payload.new as any);
+        }
+        onUpdate?.();
+      }
+    )
+    .subscribe();
+
+  return () => {
+    supabase.removeChannel(channel);
+  };
+}

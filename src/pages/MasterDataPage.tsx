@@ -3,6 +3,8 @@ import { db } from '../lib/db';
 import { newId } from '../lib/format';
 import type { Category, Unit } from '../types/models';
 import { Icon } from '../components/Icon';
+import { getSupabase } from '../lib/supabase';
+import { pullCategories, pullUnits, subscribeRealtime } from '../lib/sync';
 
 export function MasterDataPage() {
   const [subTab, setSubTab] = useState<'kategori' | 'satuan'>('kategori');
@@ -16,24 +18,48 @@ export function MasterDataPage() {
   const [editingUnit, setEditingUnit] = useState<Unit | null>(null);
 
   const loadData = async () => {
-    const [c, u] = await Promise.all([db.categories.toArray(), db.units.toArray()]);
-    setCategories(c);
-    setUnits(u);
+    if (navigator.onLine) {
+      await Promise.all([pullCategories(), pullUnits()]).catch(() => {});
+    }
+    const [c, u] = await Promise.all([
+      db.categories.toArray(),
+      db.units.toArray(),
+    ]);
+
+    // Hapus duplikasi nama di tampilan
+    const uniqueCats = Array.from(new Map(c.map(item => [item.name.toLowerCase().trim(), item])).values());
+    const uniqueUnits = Array.from(new Map(u.map(item => [item.name.toLowerCase().trim(), item])).values());
+
+    setCategories(uniqueCats);
+    setUnits(uniqueUnits);
   };
 
   useEffect(() => {
     loadData();
+    const unsubscribe = subscribeRealtime(() => {
+      loadData();
+    });
+    return () => unsubscribe();
   }, []);
 
   const handleSaveCat = async (e: Event) => {
     e.preventDefault();
     const trimmed = catName.trim();
     if (!trimmed) return;
+    const supabase = getSupabase();
+
     if (editingCat) {
       await db.categories.update(editingCat.id, { name: trimmed });
+      if (navigator.onLine) {
+        await supabase.from('categories').update({ name: trimmed }).eq('id', editingCat.id);
+      }
       setEditingCat(null);
     } else {
-      await db.categories.add({ id: newId(), name: trimmed });
+      const catId = newId();
+      await db.categories.add({ id: catId, name: trimmed });
+      if (navigator.onLine) {
+        await supabase.from('categories').insert({ id: catId, name: trimmed });
+      }
     }
     setCatName('');
     await loadData();
@@ -42,6 +68,10 @@ export function MasterDataPage() {
   const handleDeleteCat = async (id: string) => {
     if (!confirm('Hapus kategori ini?')) return;
     await db.categories.delete(id);
+    if (navigator.onLine) {
+      const supabase = getSupabase();
+      await supabase.from('categories').delete().eq('id', id);
+    }
     await loadData();
   };
 
@@ -49,11 +79,20 @@ export function MasterDataPage() {
     e.preventDefault();
     const trimmed = unitName.trim();
     if (!trimmed) return;
+    const supabase = getSupabase();
+
     if (editingUnit) {
       await db.units.update(editingUnit.id, { name: trimmed });
+      if (navigator.onLine) {
+        await supabase.from('units').update({ name: trimmed }).eq('id', editingUnit.id);
+      }
       setEditingUnit(null);
     } else {
-      await db.units.add({ id: newId(), name: trimmed });
+      const unitId = newId();
+      await db.units.add({ id: unitId, name: trimmed });
+      if (navigator.onLine) {
+        await supabase.from('units').insert({ id: unitId, name: trimmed });
+      }
     }
     setUnitName('');
     await loadData();
@@ -62,6 +101,10 @@ export function MasterDataPage() {
   const handleDeleteUnit = async (id: string) => {
     if (!confirm('Hapus satuan ini?')) return;
     await db.units.delete(id);
+    if (navigator.onLine) {
+      const supabase = getSupabase();
+      await supabase.from('units').delete().eq('id', id);
+    }
     await loadData();
   };
 

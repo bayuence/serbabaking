@@ -1,10 +1,25 @@
 export function formatRupiah(amount: number): string {
+  const safe = Number.isFinite(amount) ? Math.round(amount) : 0;
   return new Intl.NumberFormat('id-ID', {
     style: 'currency',
     currency: 'IDR',
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
-  }).format(Math.round(amount));
+  }).format(safe);
+}
+
+/** Format angka dengan titik ribuan Indonesia, misal: 10000 -> "10.000" */
+export function formatRibuan(num: number | string): string {
+  const n = typeof num === 'string' ? parseFloat(num.replace(/\./g, '').replace(/,/g, '.')) : num;
+  if (isNaN(n) || n === 0) return '';
+  return Math.round(n).toLocaleString('id-ID');
+}
+
+/** Parse string ber-titik kembali ke angka murni, misal "10.000" -> 10000 */
+export function parseRibuan(str: string): number {
+  if (!str) return 0;
+  const cleaned = str.replace(/\./g, '').replace(/[^0-9]/g, '');
+  return parseInt(cleaned, 10) || 0;
 }
 
 export function formatQty(qty: number): string {

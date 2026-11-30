@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { db } from '../lib/db';
 import { getAllProductStocks, recordSale } from '../lib/ledger';
-import { formatDateTime, formatQty, formatRupiah, makeInvoiceNo, newId, playBeep } from '../lib/format';
+import { formatDateTime, formatQty, formatRibuan, formatRupiah, makeInvoiceNo, newId, parseRibuan, playBeep } from '../lib/format';
 import type {
   Category,
   Customer,
@@ -89,7 +89,13 @@ export function KasirPage({ user }: KasirPageProps) {
   // suppress unused warning - categories used in search
   void categories;
 
-  const getPriceForProduct = (product: Product, factor: number): number => {
+  const getPriceForProduct = (product: Product, factor: number, unitId?: string): number => {
+    if (unitId && unitId !== product.base_unit_id && !useWholesale) {
+      const pu = productUnits.find((u) => u.product_id === product.id && u.unit_id === unitId);
+      if (pu?.sell_price && pu.sell_price > 0) {
+        return pu.sell_price;
+      }
+    }
     const basePrice =
       useWholesale && product.wholesale_price > 0
         ? product.wholesale_price
@@ -113,7 +119,7 @@ export function KasirPage({ user }: KasirPageProps) {
       }
       return [
         ...prev,
-        { product, unitId, unitName, factorToBase: factor, qty: qtyAdd, sellPrice: getPriceForProduct(product, factor) },
+        { product, unitId, unitName, factorToBase: factor, qty: qtyAdd, sellPrice: getPriceForProduct(product, factor, unitId) },
       ];
     });
   };
@@ -124,9 +130,17 @@ export function KasirPage({ user }: KasirPageProps) {
     if (foundBarcode) {
       const product = products.find((p) => p.id === foundBarcode.product_id);
       if (product) {
-        addProductToCart(product, foundBarcode.unit_id, foundBarcode.qty_per_scan || 1);
+        // Jika barcode yang di-scan adalah kemasan dus (unit_id bukan base_unit),
+        // maka qty kemasan yang ditambah adalah 1 dus (bukan 24 dus)
+        const unitIsBase = foundBarcode.unit_id === product.base_unit_id;
+        const addQty = 1;
+        addProductToCart(product, foundBarcode.unit_id, addQty);
         playBeep('success');
-        setFeedback({ type: 'success', message: `Ditambahkan: ${product.name}` });
+        const unitName = unitMap.get(foundBarcode.unit_id)?.name ?? '';
+        setFeedback({
+          type: 'success',
+          message: `Ditambahkan: ${product.name} (1 ${unitName || (unitIsBase ? 'pcs' : 'kemasan')})`,
+        });
         return;
       }
     }
@@ -160,7 +174,7 @@ export function KasirPage({ user }: KasirPageProps) {
   const subtotal = cart.reduce((sum, l) => sum + l.qty * l.sellPrice, 0);
   const total = Math.max(0, subtotal - discount);
   const paidNum =
-    paymentMethod === 'tunai' ? Number(paidAmount) || 0
+    paymentMethod === 'tunai' ? parseRibuan(paidAmount)
     : paymentMethod === 'kasbon' ? 0
     : total;
   const change = paymentMethod === 'tunai' ? Math.max(0, paidNum - total) : 0;
@@ -218,16 +232,18 @@ export function KasirPage({ user }: KasirPageProps) {
     }
   };
 
+  const qSearch = searchQuery.trim().toLowerCase();
   const searchResults =
-    searchQuery.trim().length >= 2
+    qSearch.length >= 2
       ? products.filter((p) =>
-          p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          p.sku.toLowerCase().includes(searchQuery.toLowerCase())
+          p.name.toLowerCase().includes(qSearch) ||
+          p.sku.toLowerCase().includes(qSearch) ||
+          barcodes.some((b) => b.product_id === p.id && b.barcode.toLowerCase().includes(qSearch))
         ).slice(0, 6)
       : [];
 
   return (
-    <div class={`space-y-4 ${cart.length > 0 ? 'pb-20' : ''}`}>
+    <div class={`space-y-4 ${cart.length > 0 ? 'pb-28' : ''}`}>
 
       {/* Feedback toast */}
       {feedback && (
@@ -274,25 +290,58 @@ export function KasirPage({ user }: KasirPageProps) {
           <input
             type="text" value={searchQuery}
             onInput={(e) => setSearchQuery((e.target as HTMLInputElement).value)}
-            placeholder="Atau cari manual nama barang / SKU..."
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && searchQuery.trim()) {
+                e.preventDefault();
+                handleScan(searchQuery.trim());
+                setSearchQuery('');
+              }
+            }}
+            placeholder="Cari nama barang, SKU, atau ketik/scan barcode..."
             class="w-full min-h-[44px] pl-10 pr-3 rounded-xl bg-stone-50 border border-stone-200 text-sm focus:bg-white focus:outline-none focus:border-amber-600"
           />
           {searchResults.length > 0 && (
-            <div class="absolute z-20 left-0 right-0 mt-1.5 bg-white border border-stone-200 rounded-2xl shadow-xl divide-y divide-stone-100 max-h-60 overflow-y-auto">
-              {searchResults.map((p) => (
-                <button key={p.id} type="button"
-                  onClick={() => { addProductToCart(p, p.base_unit_id, 1); playBeep('success'); setSearchQuery(''); }}
-                  class="w-full px-4 py-3 text-left active:bg-amber-50 flex items-center justify-between cursor-pointer"
-                >
-                  <div class="min-w-0 pr-2">
-                    <div class="text-sm font-semibold text-stone-900 truncate">{p.name}</div>
-                    <div class="text-[11px] text-stone-500">
-                      Stok: {formatQty(stockMap[p.id] ?? 0)} {unitMap.get(p.base_unit_id)?.name}
+            <div class="absolute z-20 left-0 right-0 mt-1.5 bg-white border border-stone-200 rounded-2xl shadow-xl divide-y divide-stone-100 max-h-72 overflow-y-auto">
+              {searchResults.map((p) => {
+                const baseUnitName = unitMap.get(p.base_unit_id)?.name ?? 'pcs';
+                const pStock = stockMap[p.id] ?? 0;
+                const bulkUnit = productUnits.find((pu) => pu.product_id === p.id && pu.factor_to_base > 1);
+                const bulkUnitName = bulkUnit ? (unitMap.get(bulkUnit.unit_id)?.name ?? 'dus') : '';
+                const bulkPrice = bulkUnit ? getPriceForProduct(p, bulkUnit.factor_to_base, bulkUnit.unit_id) : 0;
+                const basePrice = getPriceForProduct(p, 1, p.base_unit_id);
+
+                return (
+                  <div key={p.id} class="px-4 py-3 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <div class="min-w-0">
+                        <div class="text-sm font-semibold text-stone-900 truncate">{p.name}</div>
+                        <div class="text-[11px] text-stone-500">
+                          Stok: {formatQty(pStock)} {baseUnitName}
+                          {bulkUnit && bulkUnit.factor_to_base > 1 && ` (${Math.floor(pStock / bulkUnit.factor_to_base)} ${bulkUnitName})`}
+                        </div>
+                      </div>
+                    </div>
+                    <div class="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => { addProductToCart(p, p.base_unit_id, 1); playBeep('success'); setSearchQuery(''); }}
+                        class="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-xs font-bold text-amber-900 cursor-pointer active:scale-95 transition"
+                      >
+                        + 1 {baseUnitName} ({formatRupiah(basePrice)})
+                      </button>
+                      {bulkUnit && bulkUnit.factor_to_base > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => { addProductToCart(p, bulkUnit.unit_id, 1); playBeep('success'); setSearchQuery(''); }}
+                          class="px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 border border-stone-200 text-xs font-bold text-stone-800 cursor-pointer active:scale-95 transition"
+                        >
+                          + 1 {bulkUnitName} ({formatRupiah(bulkPrice)})
+                        </button>
+                      )}
                     </div>
                   </div>
-                  <div class="text-sm font-bold text-amber-700 shrink-0">{formatRupiah(p.sell_price)}</div>
-                </button>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -341,8 +390,19 @@ export function KasirPage({ user }: KasirPageProps) {
                 <div class="flex items-start justify-between gap-2">
                   <div class="min-w-0">
                     <div class="font-bold text-sm text-stone-900 leading-snug">{line.product.name}</div>
-                    <div class="text-xs text-stone-500 mt-0.5">
-                      {formatRupiah(line.sellPrice)} / {line.unitName} | Stok: {formatQty(avail)}
+                    <div className="text-xs text-stone-500 mt-0.5">
+                      {formatRupiah(line.sellPrice)} / {line.unitName}
+                      {line.factorToBase > 1 && (
+                        <span className="text-amber-700 font-semibold ml-1">
+                          (isi {line.factorToBase} {unitMap.get(line.product.base_unit_id)?.name ?? 'pcs'})
+                        </span>
+                      )}
+                      {' '}| Stok: {formatQty(avail)} {unitMap.get(line.product.base_unit_id)?.name ?? 'pcs'}
+                      {line.factorToBase > 1 && avail >= line.factorToBase && (
+                        <span className="text-stone-400 text-[11px] ml-1">
+                          (~{Math.floor(avail / line.factorToBase)} {line.unitName})
+                        </span>
+                      )}
                     </div>
                   </div>
                   <button type="button"
@@ -403,14 +463,14 @@ export function KasirPage({ user }: KasirPageProps) {
 
       {/* Bar Checkout Melayang */}
       {cart.length > 0 && (
-        <div class="fixed bottom-[64px] left-1/2 -translate-x-1/2 w-full max-w-[440px] z-20 px-4 pb-2 no-print">
+        <div class="fixed bottom-[calc(68px+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 w-full max-w-[440px] z-40 px-4 pb-2 no-print">
           <div class="bg-stone-900 text-white rounded-2xl px-4 py-3 shadow-xl flex items-center justify-between gap-3">
             <div>
               <div class="text-[11px] text-stone-300">Total ({cart.length} item)</div>
               <div class="text-lg font-extrabold tracking-tight">{formatRupiah(total)}</div>
             </div>
             <button type="button"
-              onClick={() => { if (!paidAmount) setPaidAmount(String(total)); setPaymentSheetOpen(true); }}
+              onClick={() => { if (!paidAmount) setPaidAmount(total > 0 ? formatRibuan(total) : ''); setPaymentSheetOpen(true); }}
               class="min-h-[44px] px-6 rounded-xl bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-white font-bold text-sm cursor-pointer transition"
             >
               Bayar
@@ -421,8 +481,8 @@ export function KasirPage({ user }: KasirPageProps) {
 
       {/* Bottom Sheet Pembayaran */}
       {paymentSheetOpen && (
-        <div class="fixed inset-0 z-50 bg-stone-900/60 flex items-end justify-center">
-          <div class="bg-white rounded-t-3xl w-full max-w-[440px] shadow-2xl p-5 space-y-4 max-h-[90dvh] overflow-y-auto">
+        <div class="fixed inset-0 z-[60] bg-stone-900/60 flex items-end justify-center">
+          <div class="bg-white rounded-t-3xl w-full max-w-[440px] shadow-2xl p-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] space-y-4 max-h-[90dvh] overflow-y-auto">
             <div class="w-10 h-1 bg-stone-300 rounded-full mx-auto" />
             <div class="flex items-center justify-between">
               <h3 class="text-lg font-bold text-stone-900">Pembayaran</h3>
@@ -438,9 +498,17 @@ export function KasirPage({ user }: KasirPageProps) {
               </div>
               <div class="flex items-center justify-between gap-2 text-stone-600">
                 <span>Diskon (Rp)</span>
-                <input type="number" min={0} value={discount}
-                  onInput={(e) => setDiscount(Math.max(0, Number((e.target as HTMLInputElement).value) || 0))}
-                  class="w-28 min-h-[38px] px-2.5 rounded-xl bg-white border border-stone-200 text-right font-semibold" />
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={discount > 0 ? formatRibuan(discount) : ''}
+                  placeholder="0"
+                  onInput={(e) => {
+                    const raw = (e.target as HTMLInputElement).value;
+                    setDiscount(parseRibuan(raw));
+                  }}
+                  class="w-32 min-h-[38px] px-2.5 rounded-xl bg-white border border-stone-200 text-right font-semibold"
+                />
               </div>
               <div class="flex justify-between text-lg font-extrabold text-stone-900 pt-2 border-t border-stone-200">
                 <span>Total Bayar</span><span class="text-amber-700">{formatRupiah(total)}</span>
@@ -464,13 +532,23 @@ export function KasirPage({ user }: KasirPageProps) {
             {paymentMethod === 'tunai' && (
               <div class="space-y-2">
                 <label class="block text-xs font-bold uppercase tracking-wide text-stone-500">Uang Diterima (Rp)</label>
-                <input type="number" min={0} value={paidAmount}
-                  onInput={(e) => setPaidAmount((e.target as HTMLInputElement).value)}
-                  class="w-full min-h-[48px] px-3.5 rounded-2xl border border-stone-300 text-lg font-bold text-right" />
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={paidAmount}
+                  placeholder="0"
+                  onInput={(e) => {
+                    const raw = (e.target as HTMLInputElement).value;
+                    const num = parseRibuan(raw);
+                    setPaidAmount(num ? formatRibuan(num) : '');
+                  }}
+                  class="w-full min-h-[48px] px-3.5 rounded-2xl border border-stone-300 text-lg font-bold text-right"
+                />
                 <div class="flex gap-1.5 flex-wrap">
                   {[total, 20000, 50000, 100000].map((preset) => (
-                    <button key={preset} type="button" onClick={() => setPaidAmount(String(preset))}
-                      class="px-3 py-1.5 rounded-full bg-stone-100 text-xs font-semibold text-stone-700 cursor-pointer">
+                    <button key={preset} type="button"
+                      onClick={() => setPaidAmount(formatRibuan(preset))}
+                      class="px-3 py-1.5 rounded-full bg-stone-100 hover:bg-stone-200 text-xs font-semibold text-stone-700 cursor-pointer">
                       {preset === total ? 'Uang Pas' : formatRupiah(preset)}
                     </button>
                   ))}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { ensureSeedData } from './lib/seed';
-import { fullSync } from './lib/sync';
+import { fullSync, subscribeRealtime } from './lib/sync';
 import { getSesi, hapusSesi, sessionToUser, type UserSession } from './lib/sesi';
 import { isOwner } from './stores/auth';
 import { LoginPage } from './pages/LoginPage';
@@ -12,28 +12,49 @@ import { RiwayatPage } from './pages/RiwayatPage';
 import { OpnamePage } from './pages/OpnamePage';
 import { LaporanPage } from './pages/LaporanPage';
 import { MasterDataPage } from './pages/MasterDataPage';
+import { RiwayatKasirPage } from './pages/RiwayatKasirPage';
+import { KelolaMasukPage } from './pages/KelolaMasukPage';
+import { KehilanganPage } from './pages/KehilanganPage';
 import { Icon, type IconName } from './components/Icon';
 
-const OPERATIONAL_NAV: Array<{ id: NavTab; label: string; fullLabel: string; icon: IconName }> = [
-  { id: 'dashboard', label: 'Beranda', fullLabel: 'Beranda', icon: 'dashboard' },
-  { id: 'kasir', label: 'Kasir', fullLabel: 'Kasir Penjualan', icon: 'cashier' },
-  { id: 'masuk', label: 'Masuk', fullLabel: 'Barang Masuk', icon: 'inbox' },
-  { id: 'barang', label: 'Barang', fullLabel: 'Barang & Stok', icon: 'package' },
-  { id: 'riwayat', label: 'Riwayat', fullLabel: 'Riwayat Aktivitas', icon: 'layers' },
+const FOOTER_NAV: Array<{ id: NavTab; label: string; icon: IconName }> = [
+  { id: 'dashboard', label: 'Beranda', icon: 'dashboard' },
+  { id: 'kasir', label: 'Kasir', icon: 'cashier' },
+  { id: 'masuk', label: 'Masuk', icon: 'inbox' },
+  { id: 'barang', label: 'Barang', icon: 'package' },
+  { id: 'riwayat', label: 'Riwayat', icon: 'layers' },
 ];
 
-const ADMIN_NAV: Array<{ id: NavTab; label: string; fullLabel: string; icon: IconName }> = [
-  { id: 'audit', label: 'Audit', fullLabel: 'Audit Stok (Opname)', icon: 'check' },
-  { id: 'laporan', label: 'Laporan', fullLabel: 'Laporan Penjualan', icon: 'chart' },
-  { id: 'master', label: 'Master', fullLabel: 'Kelola Kategori & Satuan', icon: 'package' },
+const OPERATIONAL_NAV: Array<{ id: NavTab; fullLabel: string; icon: IconName }> = [
+  { id: 'dashboard', fullLabel: 'Beranda', icon: 'dashboard' },
+  { id: 'kasir', fullLabel: 'Kasir Penjualan', icon: 'cashier' },
+  { id: 'riwayat-kasir', fullLabel: 'Riwayat Kasir', icon: 'chart' },
+  { id: 'masuk', fullLabel: 'Barang Masuk', icon: 'inbox' },
+  { id: 'barang', fullLabel: 'Barang & Stok', icon: 'package' },
+  { id: 'kehilangan', fullLabel: 'Catatan Kehilangan', icon: 'alert' },
+  { id: 'riwayat', fullLabel: 'Riwayat Aktivitas', icon: 'layers' },
+];
+
+const ADMIN_NAV: Array<{ id: NavTab; fullLabel: string; icon: IconName }> = [
+  { id: 'admin-barang', fullLabel: 'Kelola Barang (CRUD)', icon: 'package' },
+  { id: 'admin-masuk', fullLabel: 'Edit Barang Masuk', icon: 'inbox' },
+  { id: 'admin-kasir', fullLabel: 'Kelola Riwayat Kasir', icon: 'cashier' },
+  { id: 'audit', fullLabel: 'Audit Stok (Opname)', icon: 'check' },
+  { id: 'laporan', fullLabel: 'Laporan Penjualan', icon: 'chart' },
+  { id: 'master', fullLabel: 'Kelola Kategori & Satuan', icon: 'layers' },
 ];
 
 const PAGE_TITLES: Record<NavTab, string> = {
   dashboard: 'Serba Baking Mitarasa',
   kasir: 'Kasir Penjualan',
+  'riwayat-kasir': 'Riwayat Kasir',
   masuk: 'Barang Masuk',
   barang: 'Barang & Stok',
+  kehilangan: 'Catatan Kehilangan',
   riwayat: 'Riwayat Aktivitas',
+  'admin-barang': 'Kelola Barang (CRUD)',
+  'admin-masuk': 'Edit Barang Masuk',
+  'admin-kasir': 'Kelola Riwayat Kasir',
   audit: 'Audit Stok',
   laporan: 'Laporan Penjualan',
   master: 'Kategori & Satuan',
@@ -69,13 +90,18 @@ export function App() {
     init();
   }, []);
 
-  // Auto-sync otomatis di background setiap 15 detik, saat kembali aktif, atau saat online
+  // Auto-sync berkala & Realtime WebSocket Supabase instan
   useEffect(() => {
     if (!ready || !online) return;
     fullSync().catch(() => {});
+
+    // Aktifkan websocket realtime listener
+    const unsubscribe = subscribeRealtime();
+
     const timer = window.setInterval(() => {
       if (navigator.onLine) fullSync().catch(() => {});
     }, 15000);
+
     const onVisible = () => {
       if (document.visibilityState === 'visible' && navigator.onLine) {
         fullSync().catch(() => {});
@@ -83,6 +109,7 @@ export function App() {
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
+      unsubscribe();
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
@@ -186,9 +213,14 @@ export function App() {
           <DashboardPage user={user} online={online} onNavigate={setTab} />
         )}
         {tab === 'kasir' && <KasirPage user={user} />}
+        {tab === 'riwayat-kasir' && <RiwayatKasirPage user={user} />}
         {tab === 'masuk' && <MasukPage user={user} />}
         {tab === 'barang' && <BarangPage user={user} />}
+        {tab === 'kehilangan' && <KehilanganPage user={user} />}
         {tab === 'riwayat' && <RiwayatPage />}
+        {tab === 'admin-barang' && owner && <BarangPage user={user} adminMode />}
+        {tab === 'admin-masuk' && owner && <KelolaMasukPage user={user} />}
+        {tab === 'admin-kasir' && owner && <RiwayatKasirPage user={user} adminMode />}
         {tab === 'audit' && owner && <OpnamePage user={user} />}
         {tab === 'laporan' && owner && <LaporanPage user={user} />}
         {tab === 'master' && owner && <MasterDataPage />}
@@ -292,7 +324,7 @@ export function App() {
 
       {/* Modern Mobile Bottom Tab Bar (Operasional Harian) */}
       <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[440px] z-30 bg-white/95 backdrop-blur-md border-t border-stone-100 grid grid-cols-5 pb-[env(safe-area-inset-bottom)] no-print shadow-[0_-4px_20px_rgba(0,0,0,0.05)]">
-        {OPERATIONAL_NAV.map((item) => {
+        {FOOTER_NAV.map((item) => {
           const active = tab === item.id;
           return (
             <button
