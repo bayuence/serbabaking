@@ -42,7 +42,7 @@ export function RiwayatPage() {
       const prod = prodMap.get(m.product_id);
       const unitName = prod ? unitMap.get(prod.base_unit_id)?.name ?? 'pcs' : 'pcs';
       const actor = userMap.get(m.created_by)?.name ?? m.created_by ?? 'Sistem';
-      const isSale = m.type === 'sale' || m.qty_base < 0 && m.ref_type === 'sale';
+      const isSale = m.type === 'out' || (m.qty_base < 0 && m.ref_type === 'sale');
       const isIn = m.type === 'in' || (m.qty_base > 0 && m.ref_type === 'receive');
       const itemType: 'sale' | 'in' | 'adjust' = isSale ? 'sale' : isIn ? 'in' : 'adjust';
 
@@ -61,7 +61,7 @@ export function RiwayatPage() {
         qtyText: `${sign}${formatQty(m.qty_base)} ${unitName}`,
         actorName: actor,
         timestamp: m.created_at,
-        note: m.note,
+        note: m.reason,
       };
     });
 

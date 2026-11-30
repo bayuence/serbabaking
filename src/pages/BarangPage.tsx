@@ -341,7 +341,7 @@ export function BarangPage({ user }: BarangPageProps) {
                     <span>
                       {prodBatches.length} batch{nearestExp ? ` | Exp: ${formatDate(nearestExp)}${dLeft !== null && dLeft <= 30 ? ` (${dLeft}h)` : ''}` : ''}
                     </span>
-                    <span className="font-mono">Update: {formatDateTimeFull(p.updated_at)}</span>
+                    <span className="font-mono">Dibuat: {formatDateTimeFull(p.created_at)}</span>
                   </div>
                 </div>
               </div>
@@ -587,7 +587,7 @@ export function BarangPage({ user }: BarangPageProps) {
                         {m.qty_base > 0 ? '+' : ''}{formatQty(m.qty_base)}
                       </span>
                     </div>
-                    {m.note && <div className="text-[11px] text-stone-600">{m.note}</div>}
+                    {m.reason && <div className="text-[11px] text-stone-600">{m.reason}</div>}
                     <div className="flex items-center justify-between text-[10px] text-stone-400 pt-1">
                       <span>Pelaku: <strong className="text-stone-600">{userMap.get(m.created_by)?.name ?? m.created_by}</strong></span>
                       <span className="font-mono">{formatDateTimeFull(m.created_at)}</span>

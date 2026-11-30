@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { db } from '../lib/db';
 import { getAllProductStocks, recordSale } from '../lib/ledger';
-import { formatDateTime, formatQty, formatRupiah, makeInvoiceNo, playBeep } from '../lib/format';
+import { formatDateTime, formatQty, formatRupiah, makeInvoiceNo, newId, playBeep } from '../lib/format';
 import type {
   Category,
   Customer,
@@ -193,7 +193,7 @@ export function KasirPage({ user }: KasirPageProps) {
           name: trimmedCust,
           phone: '',
           type: 'umum',
-          notes: 'Ditambahkan dari Kasir',
+          note: 'Ditambahkan dari Kasir',
         });
         finalCustomerId = newCustId;
       }
