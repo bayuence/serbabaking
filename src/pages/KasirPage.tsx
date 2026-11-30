@@ -192,6 +192,7 @@ export function KasirPage({ user }: KasirPageProps) {
           id: newCustId,
           name: trimmedCust,
           phone: '',
+          address: '',
           type: 'umum',
           note: 'Ditambahkan dari Kasir',
         });
