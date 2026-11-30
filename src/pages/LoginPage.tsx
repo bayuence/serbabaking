@@ -174,7 +174,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
     <div class="min-h-[100dvh] max-w-[440px] mx-auto flex flex-col bg-white relative overflow-hidden">
       {/* Top gradient blob background */}
       <div
-        class="absolute inset-x-0 top-0 h-72 pointer-events-none"
+        class="absolute inset-x-0 top-0 h-80 pointer-events-none"
         style={{
           background: 'linear-gradient(160deg, #92400e 0%, #b45309 55%, #d97706 100%)',
           borderBottomLeftRadius: '40px',
@@ -183,7 +183,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       />
 
       {/* Content */}
-      <div class="relative flex flex-col flex-1 px-5 pt-14 pb-8 gap-0">
+      <div class="relative flex flex-col flex-1 px-5 pt-[calc(3rem+env(safe-area-inset-top))] pb-8 gap-0">
 
         {/* Logo + Brand */}
         <div class="flex flex-col items-center gap-3 mb-8">
