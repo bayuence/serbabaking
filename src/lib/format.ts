@@ -24,6 +24,18 @@ export function formatDateTime(iso: string): string {
   });
 }
 
+export function formatDateTimeFull(iso: string): string {
+  const d = new Date(iso);
+  return d.toLocaleString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
+
 export function formatDate(iso?: string): string {
   if (!iso) return '-';
   const d = new Date(iso);

@@ -42,6 +42,7 @@ export function KasirPage({ user }: KasirPageProps) {
 
   const [cart, setCart] = useState<CartLine[]>([]);
   const [customerId, setCustomerId] = useState('cust-umum');
+  const [customerInput, setCustomerInput] = useState('');
   const [discount, setDiscount] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('tunai');
   const [paidAmount, setPaidAmount] = useState('');
@@ -140,9 +141,10 @@ export function KasirPage({ user }: KasirPageProps) {
     setFeedback({ type: 'error', message: `Barcode "${code}" belum terdaftar. Daftarkan dulu di menu Barang Masuk.` });
   };
 
-  const handleCustomerChange = (newId: string) => {
-    setCustomerId(newId);
-    const cust = customers.find((c) => c.id === newId);
+  const handleCustomerInput = (val: string) => {
+    setCustomerInput(val);
+    const cust = customers.find((c) => c.name.toLowerCase() === val.trim().toLowerCase());
+    setCustomerId(cust ? cust.id : 'cust-umum');
     const wholesale = cust && cust.type !== 'umum';
     setCart((prev) =>
       prev.map((line) => ({
@@ -182,16 +184,29 @@ export function KasirPage({ user }: KasirPageProps) {
     }
     setSubmitting(true);
     try {
+      const trimmedCust = customerInput.trim();
+      let finalCustomerId = customerId;
+      if (trimmedCust && !customers.some((c) => c.name.toLowerCase() === trimmedCust.toLowerCase())) {
+        const newCustId = newId();
+        await db.customers.add({
+          id: newCustId,
+          name: trimmedCust,
+          phone: '',
+          type: 'umum',
+          notes: 'Ditambahkan dari Kasir',
+        });
+        finalCustomerId = newCustId;
+      }
       const invoiceNo = makeInvoiceNo('INV');
       const sale = await recordSale({
-        invoiceNo, customerId, discount, paymentMethod, paidAmount: paidNum, note,
+        invoiceNo, customerId: finalCustomerId, discount, paymentMethod, paidAmount: paidNum, note,
         userId: user.id,
         items: cart.map((l) => ({ productId: l.product.id, unitId: l.unitId, qty: l.qty, sellPrice: l.sellPrice })),
       });
       playBeep('success');
       setPaymentSheetOpen(false);
-      setReceiptSale({ sale, lines: [...cart], customerName: selectedCustomer?.name ?? 'Pelanggan Umum' });
-      setCart([]); setDiscount(0); setPaidAmount(''); setNote('');
+      setReceiptSale({ sale, lines: [...cart], customerName: trimmedCust || selectedCustomer?.name || 'Pelanggan Umum' });
+      setCart([]); setDiscount(0); setPaidAmount(''); setNote(''); setCustomerInput(''); setCustomerId('cust-umum');
       setFeedback({ type: 'success', message: `Transaksi ${invoiceNo} berhasil disimpan.` });
       await loadData();
     } catch {
@@ -282,17 +297,22 @@ export function KasirPage({ user }: KasirPageProps) {
         </div>
       </div>
 
-      {/* Pelanggan Selector */}
+      {/* Pelanggan Selector (bisa diketik) */}
       <div class="bg-white rounded-2xl shadow-[0_1px_3px_rgba(0,0,0,0.05)] border border-stone-100 px-3.5 py-2.5 flex items-center justify-between gap-3">
         <span class="text-xs font-semibold text-stone-500 shrink-0">Pelanggan</span>
-        <select value={customerId}
-          onChange={(e) => handleCustomerChange((e.target as HTMLSelectElement).value)}
-          class="flex-1 min-h-[40px] px-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm font-semibold text-stone-800"
-        >
+        <input
+          type="text"
+          list="kasir-customers"
+          value={customerInput}
+          onInput={(e) => handleCustomerInput((e.target as HTMLInputElement).value)}
+          placeholder="Ketik nama pelanggan (opsional)..."
+          class="flex-1 min-h-[40px] px-3 rounded-xl bg-stone-50 border border-stone-200 text-sm font-semibold text-stone-800 focus:outline-none focus:border-amber-600"
+        />
+        <datalist id="kasir-customers">
           {customers.map((c) => (
-            <option key={c.id} value={c.id}>{c.name} ({c.type})</option>
+            <option key={c.id} value={c.name} />
           ))}
-        </select>
+        </datalist>
       </div>
 
       {/* Keranjang */}

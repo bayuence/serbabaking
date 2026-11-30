@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { db } from '../lib/db';
-import { getAllProductStocks } from '../lib/ledger';
-import { formatQty, formatRupiah, newId } from '../lib/format';
-import type { Category, Product, ProductBarcode, Unit, User } from '../types/models';
+import { adjustStock, getAllProductStocks, sortBatchesFEFO } from '../lib/ledger';
+import { daysUntil, formatDate, formatDateTimeFull, formatQty, formatRupiah, newId } from '../lib/format';
+import type { Category, Product, ProductBarcode, StockBatch, StockMovement, Unit, User } from '../types/models';
 import { isOwner } from '../stores/auth';
 import { Icon } from '../components/Icon';
 import { BarcodeLabelModal } from '../components/BarcodeLabelModal';
@@ -12,14 +12,25 @@ interface BarangPageProps {
   user: User;
 }
 
+type FilterMode = 'all' | 'low' | 'expiry' | 'zero';
+
 export function BarangPage({ user }: BarangPageProps) {
   const owner = isOwner(user);
   const [products, setProducts] = useState<Product[]>([]);
   const [barcodes, setBarcodes] = useState<ProductBarcode[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [units, setUnits] = useState<Unit[]>([]);
+  const [batches, setBatches] = useState<StockBatch[]>([]);
+  const [users, setUsers] = useState<User[]>([]);
   const [stockMap, setStockMap] = useState<Record<string, number>>({});
   const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<FilterMode>('all');
+
+  const [stockCardProduct, setStockCardProduct] = useState<Product | null>(null);
+  const [movements, setMovements] = useState<StockMovement[]>([]);
+  const [adjDiff, setAdjDiff] = useState('');
+  const [adjReason, setAdjReason] = useState('');
+  const [adjError, setAdjError] = useState('');
 
   const [editing, setEditing] = useState<Product | null>(null);
   const [showForm, setShowForm] = useState(false);
@@ -41,20 +52,44 @@ export function BarangPage({ user }: BarangPageProps) {
   const [scanResult, setScanResult] = useState<{ product: Product; stock: number } | null>(null);
 
   const loadData = async () => {
-    const [p, b, c, u, s] = await Promise.all([
+    const [p, b, c, u, s, sb, us] = await Promise.all([
       db.products.filter((x) => x.active).toArray(),
       db.product_barcodes.toArray(),
       db.categories.toArray(),
       db.units.toArray(),
       getAllProductStocks(),
+      db.stock_batches.filter((x) => x.qty_remaining_base > 0).toArray(),
+      db.users.toArray(),
     ]);
-    setProducts(p); setBarcodes(b); setCategories(c); setUnits(u); setStockMap(s);
+    setProducts(p); setBarcodes(b); setCategories(c); setUnits(u); setStockMap(s); setBatches(sb); setUsers(us);
   };
 
   useEffect(() => { loadData(); }, []);
 
   const unitMap = new Map(units.map((u) => [u.id, u]));
   const catMap = new Map(categories.map((c) => [c.id, c]));
+  const userMap = new Map(users.map((u) => [u.id, u]));
+
+  const openStockCard = async (p: Product) => {
+    setStockCardProduct(p);
+    setAdjDiff(''); setAdjReason(''); setAdjError('');
+    const movs = await db.stock_movements
+      .where('product_id').equals(p.id).reverse().sortBy('created_at');
+    setMovements(movs.reverse());
+  };
+
+  const handleAdjust = async (e: Event) => {
+    e.preventDefault();
+    if (!stockCardProduct || !owner) return;
+    const diff = parseFloat(adjDiff);
+    if (isNaN(diff) || diff === 0) { setAdjError('Masukkan selisih jumlah (bukan 0)'); return; }
+    if (!adjReason.trim()) { setAdjError('Alasan koreksi wajib diisi'); return; }
+    try {
+      await adjustStock({ productId: stockCardProduct.id, diffBase: diff, reason: adjReason, userId: user.id });
+      await loadData();
+      await openStockCard(stockCardProduct);
+    } catch (err) { setAdjError((err as Error).message); }
+  };
 
   const openCreate = () => {
     setEditing(null);
@@ -116,6 +151,17 @@ export function BarangPage({ user }: BarangPageProps) {
 
   const q = search.trim().toLowerCase();
   const filtered = products.filter((p) => {
+    const qty = stockMap[p.id] ?? 0;
+    if (filter === 'low' && qty > p.min_stock) return false;
+    if (filter === 'zero' && qty > 0) return false;
+    if (filter === 'expiry') {
+      const hasExp = batches.some((b) => {
+        if (b.product_id !== p.id || !b.expiry_date) return false;
+        const d = daysUntil(b.expiry_date);
+        return d !== null && d <= 30;
+      });
+      if (!hasExp) return false;
+    }
     if (!q) return true;
     const pBarcodes = barcodes.filter((b) => b.product_id === p.id).map((b) => b.barcode);
     return (
@@ -123,6 +169,10 @@ export function BarangPage({ user }: BarangPageProps) {
       p.brand.toLowerCase().includes(q) || pBarcodes.some((bc) => bc.toLowerCase().includes(q))
     );
   });
+
+  const FILTERS: Array<[FilterMode, string]> = [
+    ['all', 'Semua'], ['low', 'Menipis'], ['expiry', 'Kadaluarsa'], ['zero', 'Kosong'],
+  ];
 
   const handleScanBarang = (code: string) => {
     const bc = barcodes.find((b) => b.barcode === code);
@@ -184,6 +234,22 @@ export function BarangPage({ user }: BarangPageProps) {
         )}
       </div>
 
+      {/* Filter Chips */}
+      <div className="flex gap-2 no-scrollbar overflow-x-auto pb-1">
+        {FILTERS.map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setFilter(key)}
+            className={`shrink-0 min-h-[34px] px-3.5 rounded-full text-xs font-bold cursor-pointer transition ${
+              filter === key ? 'bg-amber-700 text-white shadow-sm' : 'bg-white border border-stone-200 text-stone-600'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       <p className="text-xs text-stone-500 px-1">{filtered.length} barang ditemukan</p>
 
       {/* Product Cards */}
@@ -193,6 +259,9 @@ export function BarangPage({ user }: BarangPageProps) {
           const primaryBarcode = pBarcodes[0]?.barcode ?? p.sku;
           const unitName = unitMap.get(p.base_unit_id)?.name ?? '';
           const stock = stockMap[p.id] ?? 0;
+          const prodBatches = sortBatchesFEFO(batches.filter((b) => b.product_id === p.id));
+          const nearestExp = prodBatches.find((b) => b.expiry_date)?.expiry_date;
+          const dLeft = daysUntil(nearestExp);
           const lowStock = stock <= p.min_stock;
 
           return (
@@ -242,6 +311,15 @@ export function BarangPage({ user }: BarangPageProps) {
                     <div className="flex gap-1.5">
                       <button
                         type="button"
+                        onClick={() => openStockCard(p)}
+                        className="px-2.5 h-9 rounded-xl bg-teal-50 text-teal-800 text-xs font-bold flex items-center gap-1 active:scale-95 cursor-pointer"
+                        title="Kartu Stok"
+                      >
+                        <Icon name="layers" className="w-3.5 h-3.5" />
+                        <span>Stok</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setLabelTarget({ name: p.name, barcode: primaryBarcode, sellPrice: p.sell_price, unitName })}
                         className="w-9 h-9 rounded-xl bg-stone-100 flex items-center justify-center text-stone-600 active:scale-95 cursor-pointer"
                         aria-label="Cetak label"
@@ -258,6 +336,12 @@ export function BarangPage({ user }: BarangPageProps) {
                         </button>
                       )}
                     </div>
+                  </div>
+                  <div className="mt-2 pt-2 border-t border-stone-100 flex items-center justify-between text-[10px] text-stone-400">
+                    <span>
+                      {prodBatches.length} batch{nearestExp ? ` | Exp: ${formatDate(nearestExp)}${dLeft !== null && dLeft <= 30 ? ` (${dLeft}h)` : ''}` : ''}
+                    </span>
+                    <span className="font-mono">Update: {formatDateTimeFull(p.updated_at)}</span>
                   </div>
                 </div>
               </div>
@@ -434,6 +518,82 @@ export function BarangPage({ user }: BarangPageProps) {
                   <Icon name="edit" className="w-4 h-4" />
                   <span>Edit Barang</span>
                 </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {stockCardProduct && (
+        <div className="fixed inset-0 z-50 bg-stone-900/60 flex items-end sm:items-center justify-center">
+          <div className="bg-white rounded-t-3xl sm:rounded-2xl w-full max-w-[440px] shadow-2xl max-h-[90dvh] overflow-y-auto p-5 space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="text-xs font-bold text-teal-700 uppercase">Kartu Stok & Riwayat</div>
+                <h3 className="text-base font-extrabold text-stone-900">{stockCardProduct.name}</h3>
+                <div className="text-xs text-stone-500">
+                  Stok saat ini: <strong>{formatQty(stockMap[stockCardProduct.id] ?? 0)} {unitMap.get(stockCardProduct.base_unit_id)?.name ?? ''}</strong>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStockCardProduct(null)}
+                className="w-9 h-9 rounded-full bg-stone-100 flex items-center justify-center text-stone-500 cursor-pointer"
+              >
+                <Icon name="close" className="w-5 h-5" />
+              </button>
+            </div>
+
+            {owner && (
+              <form onSubmit={handleAdjust} className="bg-stone-50 rounded-2xl p-3.5 space-y-2.5">
+                <div className="text-xs font-bold text-stone-700">Koreksi Stok Cepat (Admin)</div>
+                {adjError && <div className="text-xs text-rose-600 font-semibold">{adjError}</div>}
+                <div className="grid grid-cols-3 gap-2">
+                  <input
+                    type="number"
+                    step="any"
+                    value={adjDiff}
+                    onInput={(e) => setAdjDiff((e.target as HTMLInputElement).value)}
+                    placeholder="+/- Qty"
+                    className="col-span-1 min-h-[40px] px-3 rounded-xl bg-white border border-stone-200 text-xs font-bold"
+                  />
+                  <input
+                    type="text"
+                    value={adjReason}
+                    onInput={(e) => setAdjReason((e.target as HTMLInputElement).value)}
+                    placeholder="Alasan koreksi..."
+                    className="col-span-2 min-h-[40px] px-3 rounded-xl bg-white border border-stone-200 text-xs"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="w-full min-h-[40px] rounded-xl bg-teal-700 text-white text-xs font-bold cursor-pointer"
+                >
+                  Simpan Koreksi
+                </button>
+              </form>
+            )}
+
+            <div className="space-y-2">
+              <div className="text-xs font-bold text-stone-600">Riwayat Pergerakan ({movements.length})</div>
+              {movements.length === 0 ? (
+                <div className="text-xs text-stone-400 py-4 text-center">Belum ada pergerakan stok.</div>
+              ) : (
+                movements.map((m) => (
+                  <div key={m.id} className="border border-stone-100 rounded-xl p-3 space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-stone-800">{m.type.toUpperCase()}</span>
+                      <span className={`font-extrabold ${m.qty_base >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                        {m.qty_base > 0 ? '+' : ''}{formatQty(m.qty_base)}
+                      </span>
+                    </div>
+                    {m.note && <div className="text-[11px] text-stone-600">{m.note}</div>}
+                    <div className="flex items-center justify-between text-[10px] text-stone-400 pt-1">
+                      <span>Pelaku: <strong className="text-stone-600">{userMap.get(m.created_by)?.name ?? m.created_by}</strong></span>
+                      <span className="font-mono">{formatDateTimeFull(m.created_at)}</span>
+                    </div>
+                  </div>
+                ))
               )}
             </div>
           </div>

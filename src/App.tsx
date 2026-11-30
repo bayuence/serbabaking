@@ -7,7 +7,7 @@ import { DashboardPage, type NavTab } from './pages/DashboardPage';
 import { KasirPage } from './pages/KasirPage';
 import { MasukPage } from './pages/MasukPage';
 import { BarangPage } from './pages/BarangPage';
-import { StokPage } from './pages/StokPage';
+import { RiwayatPage } from './pages/RiwayatPage';
 import { OpnamePage } from './pages/OpnamePage';
 import { LaporanPage } from './pages/LaporanPage';
 import { Icon, type IconName } from './components/Icon';
@@ -16,8 +16,8 @@ const OPERATIONAL_NAV: Array<{ id: NavTab; label: string; fullLabel: string; ico
   { id: 'dashboard', label: 'Beranda', fullLabel: 'Beranda', icon: 'dashboard' },
   { id: 'kasir', label: 'Kasir', fullLabel: 'Kasir Penjualan', icon: 'cashier' },
   { id: 'masuk', label: 'Masuk', fullLabel: 'Barang Masuk', icon: 'inbox' },
-  { id: 'barang', label: 'Barang', fullLabel: 'Data Barang', icon: 'package' },
-  { id: 'stok', label: 'Stok', fullLabel: 'Stok & Kartu Stok', icon: 'layers' },
+  { id: 'barang', label: 'Barang', fullLabel: 'Barang & Stok', icon: 'package' },
+  { id: 'riwayat', label: 'Riwayat', fullLabel: 'Riwayat Aktivitas', icon: 'layers' },
 ];
 
 const ADMIN_NAV: Array<{ id: NavTab; label: string; fullLabel: string; icon: IconName }> = [
@@ -29,8 +29,8 @@ const PAGE_TITLES: Record<NavTab, string> = {
   dashboard: 'Serba Baking Mitarasa',
   kasir: 'Kasir Penjualan',
   masuk: 'Barang Masuk',
-  barang: 'Data Barang',
-  stok: 'Stok & Kartu Stok',
+  barang: 'Barang & Stok',
+  riwayat: 'Riwayat Aktivitas',
   audit: 'Audit Stok',
   laporan: 'Laporan Penjualan',
 };
@@ -165,7 +165,7 @@ export function App() {
         {tab === 'kasir' && <KasirPage user={user} />}
         {tab === 'masuk' && <MasukPage user={user} />}
         {tab === 'barang' && <BarangPage user={user} />}
-        {tab === 'stok' && <StokPage user={user} />}
+        {tab === 'riwayat' && <RiwayatPage />}
         {tab === 'audit' && owner && <OpnamePage user={user} />}
         {tab === 'laporan' && owner && <LaporanPage user={user} />}
       </main>
