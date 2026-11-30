@@ -1,0 +1,464 @@
+import { db } from './db';
+import { newId } from './format';
+import type {
+  PaymentMethod,
+  ReceiptItem,
+  Sale,
+  SaleItem,
+  StockBatch,
+  StockMovement,
+} from '../types/models';
+
+/**
+ * Menghitung stok aktual produk dari penjumlahan buku besar (stock_movements).
+ */
+export async function getProductStock(productId: string): Promise<number> {
+  const movements = await db.stock_movements.where('product_id').equals(productId).toArray();
+  return movements.reduce((sum, m) => sum + m.qty_base, 0);
+}
+
+/**
+ * Menghitung peta stok seluruh produk dari stock_movements.
+ */
+export async function getAllProductStocks(): Promise<Record<string, number>> {
+  const movements = await db.stock_movements.toArray();
+  const map: Record<string, number> = {};
+  for (const m of movements) {
+    map[m.product_id] = (map[m.product_id] ?? 0) + m.qty_base;
+  }
+  return map;
+}
+
+/**
+ * Mengambil factor konversi ke satuan dasar untuk produk & unit tertentu.
+ */
+export async function getUnitFactor(productId: string, unitId: string): Promise<number> {
+  const product = await db.products.get(productId);
+  if (!product) return 1;
+  if (product.base_unit_id === unitId) return 1;
+  const pu = await db.product_units
+    .where('product_id')
+    .equals(productId)
+    .filter((u) => u.unit_id === unitId)
+    .first();
+  return pu?.factor_to_base ?? 1;
+}
+
+/**
+ * Mencatat penerimaan barang masuk -> membuat receipt, receipt_items, stock_batches, dan stock_movements.
+ */
+export async function recordReceipt(params: {
+  supplierId?: string;
+  invoiceNo: string;
+  note: string;
+  userId: string;
+  items: Array<{
+    productId: string;
+    unitId: string;
+    qty: number;
+    buyPrice: number;
+    batchNo: string;
+    expiryDate?: string;
+  }>;
+}): Promise<string> {
+  const receiptId = newId();
+  const now = new Date().toISOString();
+
+  await db.transaction(
+    'rw',
+    [
+      db.receipts,
+      db.receipt_items,
+      db.stock_batches,
+      db.stock_movements,
+      db.products,
+      db.product_units,
+      db.audit_logs,
+    ],
+    async () => {
+      let total = 0;
+      const receiptItems: ReceiptItem[] = [];
+      const batches: StockBatch[] = [];
+      const movements: StockMovement[] = [];
+
+      for (const item of params.items) {
+        const factor = await getUnitFactor(item.productId, item.unitId);
+        const qtyBase = item.qty * factor;
+        const buyPricePerBase = factor > 0 ? item.buyPrice / factor : item.buyPrice;
+        total += item.qty * item.buyPrice;
+
+        const receiptItemId = newId();
+        receiptItems.push({
+          id: receiptItemId,
+          receipt_id: receiptId,
+          product_id: item.productId,
+          unit_id: item.unitId,
+          qty: item.qty,
+          qty_base: qtyBase,
+          buy_price: item.buyPrice,
+          batch_no: item.batchNo,
+          expiry_date: item.expiryDate || undefined,
+        });
+
+        const batchId = newId();
+        batches.push({
+          id: batchId,
+          product_id: item.productId,
+          batch_no: item.batchNo || `B-${Date.now().toString().slice(-5)}`,
+          expiry_date: item.expiryDate || undefined,
+          qty_remaining_base: qtyBase,
+          buy_price: buyPricePerBase,
+          receipt_item_id: receiptItemId,
+        });
+
+        movements.push({
+          id: newId(),
+          product_id: item.productId,
+          batch_id: batchId,
+          type: 'in',
+          qty_base: qtyBase,
+          ref_type: 'receipt',
+          ref_id: receiptId,
+          reason: `Penerimaan ${params.invoiceNo}`,
+          created_by: params.userId,
+          created_at: now,
+          synced: false,
+        });
+
+        await db.products.update(item.productId, {
+          buy_price_last: buyPricePerBase,
+        });
+      }
+
+      await db.receipts.add({
+        id: receiptId,
+        supplier_id: params.supplierId || undefined,
+        invoice_no: params.invoiceNo,
+        received_at: now,
+        total,
+        paid: total,
+        note: params.note,
+        created_by: params.userId,
+      });
+
+      await db.receipt_items.bulkAdd(receiptItems);
+      await db.stock_batches.bulkAdd(batches);
+      await db.stock_movements.bulkAdd(movements);
+      await db.audit_logs.add({
+        id: newId(),
+        user_id: params.userId,
+        action: 'create',
+        entity: 'receipt',
+        entity_id: receiptId,
+        detail: `Penerimaan ${params.invoiceNo} (${params.items.length} baris)`,
+        created_at: now,
+      });
+    }
+  );
+
+  return receiptId;
+}
+
+/**
+ * Mengurutkan batch berdasarkan FEFO (expired terdekat lebih dulu, tanpa expired di akhir).
+ */
+export function sortBatchesFEFO(batches: StockBatch[]): StockBatch[] {
+  return [...batches].sort((a, b) => {
+    if (a.expiry_date && b.expiry_date) {
+      return a.expiry_date.localeCompare(b.expiry_date);
+    }
+    if (a.expiry_date) return -1;
+    if (b.expiry_date) return 1;
+    return a.id.localeCompare(b.id);
+  });
+}
+
+/**
+ * Mencatat transaksi penjualan dengan pemotongan batch FEFO dan update stock_movements.
+ */
+export async function recordSale(params: {
+  invoiceNo: string;
+  customerId?: string;
+  discount: number;
+  paymentMethod: PaymentMethod;
+  paidAmount: number;
+  note: string;
+  userId: string;
+  items: Array<{
+    productId: string;
+    unitId: string;
+    qty: number;
+    sellPrice: number;
+  }>;
+}): Promise<Sale> {
+  const saleId = newId();
+  const now = new Date().toISOString();
+  let createdSale!: Sale;
+
+  await db.transaction(
+    'rw',
+    [
+      db.sales,
+      db.sale_items,
+      db.stock_batches,
+      db.stock_movements,
+      db.products,
+      db.product_units,
+      db.audit_logs,
+    ],
+    async () => {
+      let subtotal = 0;
+      const saleItems: SaleItem[] = [];
+      const movements: StockMovement[] = [];
+
+      for (const item of params.items) {
+        const factor = await getUnitFactor(item.productId, item.unitId);
+        let remainingToDeduct = item.qty * factor;
+        const lineSubtotal = item.qty * item.sellPrice;
+        subtotal += lineSubtotal;
+
+        const product = await db.products.get(item.productId);
+        const fallbackBuyPrice = product?.buy_price_last ?? 0;
+
+        const rawBatches = await db.stock_batches
+          .where('product_id')
+          .equals(item.productId)
+          .filter((b) => b.qty_remaining_base > 0)
+          .toArray();
+        const orderedBatches = sortBatchesFEFO(rawBatches);
+
+        let totalCogs = 0;
+        let primaryBatchId: string | undefined;
+
+        for (const batch of orderedBatches) {
+          if (remainingToDeduct <= 0) break;
+          const take = Math.min(batch.qty_remaining_base, remainingToDeduct);
+          if (!primaryBatchId) primaryBatchId = batch.id;
+
+          await db.stock_batches.update(batch.id, {
+            qty_remaining_base: batch.qty_remaining_base - take,
+          });
+
+          totalCogs += take * batch.buy_price;
+          remainingToDeduct -= take;
+
+          movements.push({
+            id: newId(),
+            product_id: item.productId,
+            batch_id: batch.id,
+            type: 'out',
+            qty_base: -take,
+            ref_type: 'sale',
+            ref_id: saleId,
+            reason: `Penjualan ${params.invoiceNo}`,
+            created_by: params.userId,
+            created_at: now,
+            synced: false,
+          });
+        }
+
+        // Jika stok batch tidak cukup tetapi diizinkan lanjut oleh pemilik
+        if (remainingToDeduct > 0) {
+          totalCogs += remainingToDeduct * fallbackBuyPrice;
+          movements.push({
+            id: newId(),
+            product_id: item.productId,
+            batch_id: primaryBatchId,
+            type: 'out',
+            qty_base: -remainingToDeduct,
+            ref_type: 'sale',
+            ref_id: saleId,
+            reason: `Penjualan ${params.invoiceNo} (stok minus)`,
+            created_by: params.userId,
+            created_at: now,
+            synced: false,
+          });
+        }
+
+        saleItems.push({
+          id: newId(),
+          sale_id: saleId,
+          product_id: item.productId,
+          unit_id: item.unitId,
+          qty: item.qty,
+          qty_base: item.qty * factor,
+          sell_price: item.sellPrice,
+          cogs: totalCogs,
+          batch_id: primaryBatchId,
+        });
+      }
+
+      const total = Math.max(0, subtotal - params.discount);
+      const changeAmount =
+        params.paymentMethod === 'kasbon'
+          ? 0
+          : Math.max(0, params.paidAmount - total);
+
+      createdSale = {
+        id: saleId,
+        invoice_no: params.invoiceNo,
+        customer_id: params.customerId || undefined,
+        sold_at: now,
+        subtotal,
+        discount: params.discount,
+        total,
+        payment_method: params.paymentMethod,
+        paid_amount: params.paidAmount,
+        change_amount: changeAmount,
+        status: params.paymentMethod === 'kasbon' ? 'debt' : 'paid',
+        note: params.note,
+        created_by: params.userId,
+      };
+
+      await db.sales.add(createdSale);
+      await db.sale_items.bulkAdd(saleItems);
+      await db.stock_movements.bulkAdd(movements);
+      await db.audit_logs.add({
+        id: newId(),
+        user_id: params.userId,
+        action: 'create',
+        entity: 'sale',
+        entity_id: saleId,
+        detail: `Penjualan ${params.invoiceNo} senilai ${total}`,
+        created_at: now,
+      });
+    }
+  );
+
+  return createdSale;
+}
+
+/**
+ * Penyesuaian stok manual (hanya Pemilik) dengan alasan wajib & audit log.
+ */
+export async function adjustStock(params: {
+  productId: string;
+  diffBase: number;
+  reason: string;
+  userId: string;
+}): Promise<void> {
+  if (!params.reason.trim()) {
+    throw new Error('Alasan penyesuaian stok wajib diisi');
+  }
+  const now = new Date().toISOString();
+  const adjId = newId();
+
+  await db.transaction('rw', [db.stock_movements, db.stock_batches, db.audit_logs], async () => {
+    await db.stock_movements.add({
+      id: newId(),
+      product_id: params.productId,
+      type: 'adjust',
+      qty_base: params.diffBase,
+      ref_type: 'adjustment',
+      ref_id: adjId,
+      reason: params.reason.trim(),
+      created_by: params.userId,
+      created_at: now,
+      synced: false,
+    });
+
+    if (params.diffBase < 0) {
+      let rem = Math.abs(params.diffBase);
+      const batches = sortBatchesFEFO(
+        await db.stock_batches
+          .where('product_id')
+          .equals(params.productId)
+          .filter((b) => b.qty_remaining_base > 0)
+          .toArray()
+      );
+      for (const b of batches) {
+        if (rem <= 0) break;
+        const take = Math.min(b.qty_remaining_base, rem);
+        await db.stock_batches.update(b.id, {
+          qty_remaining_base: b.qty_remaining_base - take,
+        });
+        rem -= take;
+      }
+    } else if (params.diffBase > 0) {
+      const prod = await db.products.get(params.productId);
+      await db.stock_batches.add({
+        id: newId(),
+        product_id: params.productId,
+        batch_no: 'ADJ-' + Date.now().toString().slice(-4),
+        qty_remaining_base: params.diffBase,
+        buy_price: prod?.buy_price_last ?? 0,
+      });
+    }
+
+    await db.audit_logs.add({
+      id: newId(),
+      user_id: params.userId,
+      action: 'adjust',
+      entity: 'product',
+      entity_id: params.productId,
+      detail: `Koreksi stok ${params.diffBase > 0 ? '+' : ''}${params.diffBase}: ${params.reason.trim()}`,
+      created_at: now,
+    });
+  });
+}
+
+/**
+ * Membatalkan (void) transaksi penjualan dengan alasan wajib (hanya Pemilik).
+ */
+export async function voidSale(params: {
+  saleId: string;
+  reason: string;
+  userId: string;
+}): Promise<void> {
+  if (!params.reason.trim()) {
+    throw new Error('Alasan pembatalan wajib diisi');
+  }
+  const now = new Date().toISOString();
+
+  await db.transaction(
+    'rw',
+    [db.sales, db.sale_items, db.stock_movements, db.stock_batches, db.audit_logs],
+    async () => {
+      const sale = await db.sales.get(params.saleId);
+      if (!sale || sale.status === 'void') return;
+
+      const items = await db.sale_items.where('sale_id').equals(params.saleId).toArray();
+      const movements: StockMovement[] = [];
+
+      for (const item of items) {
+        movements.push({
+          id: newId(),
+          product_id: item.product_id,
+          batch_id: item.batch_id,
+          type: 'return_in',
+          qty_base: item.qty_base,
+          ref_type: 'void_sale',
+          ref_id: params.saleId,
+          reason: `Void ${sale.invoice_no}: ${params.reason.trim()}`,
+          created_by: params.userId,
+          created_at: now,
+          synced: false,
+        });
+
+        if (item.batch_id) {
+          const batch = await db.stock_batches.get(item.batch_id);
+          if (batch) {
+            await db.stock_batches.update(batch.id, {
+              qty_remaining_base: batch.qty_remaining_base + item.qty_base,
+            });
+          }
+        }
+      }
+
+      await db.sales.update(params.saleId, {
+        status: 'void',
+        note: `${sale.note ? sale.note + ' | ' : ''}VOID: ${params.reason.trim()}`,
+      });
+      await db.stock_movements.bulkAdd(movements);
+      await db.audit_logs.add({
+        id: newId(),
+        user_id: params.userId,
+        action: 'void',
+        entity: 'sale',
+        entity_id: params.saleId,
+        detail: `Void ${sale.invoice_no}: ${params.reason.trim()}`,
+        created_at: now,
+      });
+    }
+  );
+}

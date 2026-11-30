@@ -1,0 +1,315 @@
+/**
+ * sync.ts
+ * Sinkronisasi offline-first antara IndexedDB (Dexie) dan Supabase.
+ *
+ * Strategi:
+ * - Semua transaksi ditulis ke IndexedDB dulu (sumber kebenaran lokal).
+ * - sync() dipanggil saat app online: push data lokal yang belum synced ke Supabase.
+ * - pull() mengambil master data terbaru (produk, kategori, satuan) dari Supabase ke IndexedDB.
+ */
+
+import { db } from './db';
+import { getSupabase } from './supabase';
+import type {
+  Category,
+  Customer,
+  Product,
+  ProductBarcode,
+  Receipt,
+  ReceiptItem,
+  Sale,
+  SaleItem,
+  StockBatch,
+  Supplier,
+  Unit,
+} from '../types/models';
+
+// ─────────────────────────────────────────────────────────────
+// PUSH: kirim data lokal yang belum synced ke Supabase
+// ─────────────────────────────────────────────────────────────
+
+export async function pushStockMovements(): Promise<number> {
+  const unsynced = await db.stock_movements
+    .filter((m) => !m.synced)
+    .toArray();
+
+  if (unsynced.length === 0) return 0;
+
+  const supabase = getSupabase();
+  const rows = unsynced.map((m) => ({
+    id: m.id,
+    product_id: m.product_id,
+    batch_id: m.batch_id ?? null,
+    type: m.type,
+    qty_base: m.qty_base,
+    ref_type: m.ref_type,
+    ref_id: m.ref_id,
+    reason: m.reason,
+    created_by: m.created_by,
+    created_at: m.created_at,
+    synced: true,
+  }));
+
+  const { error } = await supabase
+    .from('stock_movements')
+    .upsert(rows, { onConflict: 'id' });
+
+  if (error) {
+    console.error('[sync] pushStockMovements error:', error.message);
+    return 0;
+  }
+
+  // Tandai sebagai synced di lokal
+  await db.stock_movements.bulkPut(
+    unsynced.map((m) => ({ ...m, synced: true }))
+  );
+
+  return unsynced.length;
+}
+
+export async function pushSales(): Promise<number> {
+  // Ambil semua sale yang ada di lokal, upsert ke Supabase
+  const sales = await db.sales.toArray();
+  if (sales.length === 0) return 0;
+
+  const supabase = getSupabase();
+
+  const { error: saleErr } = await supabase
+    .from('sales')
+    .upsert(sales, { onConflict: 'id' });
+  if (saleErr) {
+    console.error('[sync] pushSales error:', saleErr.message);
+    return 0;
+  }
+
+  const saleIds = sales.map((s) => s.id);
+  const items = await db.sale_items
+    .where('sale_id')
+    .anyOf(saleIds)
+    .toArray();
+
+  if (items.length > 0) {
+    const { error: itemErr } = await supabase
+      .from('sale_items')
+      .upsert(items, { onConflict: 'id' });
+    if (itemErr) {
+      console.error('[sync] pushSaleItems error:', itemErr.message);
+    }
+  }
+
+  return sales.length;
+}
+
+export async function pushReceipts(): Promise<number> {
+  const receipts = await db.receipts.toArray();
+  if (receipts.length === 0) return 0;
+
+  const supabase = getSupabase();
+
+  const { error: rErr } = await supabase
+    .from('receipts')
+    .upsert(receipts, { onConflict: 'id' });
+  if (rErr) {
+    console.error('[sync] pushReceipts error:', rErr.message);
+    return 0;
+  }
+
+  const rIds = receipts.map((r) => r.id);
+  const items = await db.receipt_items
+    .where('receipt_id')
+    .anyOf(rIds)
+    .toArray();
+
+  if (items.length > 0) {
+    const { error: riErr } = await supabase
+      .from('receipt_items')
+      .upsert(items, { onConflict: 'id' });
+    if (riErr) {
+      console.error('[sync] pushReceiptItems error:', riErr.message);
+    }
+  }
+
+  return receipts.length;
+}
+
+// ─────────────────────────────────────────────────────────────
+// PULL: tarik master data dari Supabase ke IndexedDB
+// ─────────────────────────────────────────────────────────────
+
+export async function pullCategories(): Promise<void> {
+  const supabase = getSupabase();
+  const { data, error } = await supabase
+    .from('categories')
+    .select('id, name')
+    .order('name');
+  if (error || !data) return;
+  await db.categories.bulkPut(data as Category[]);
+}
+
+export async function pullUnits(): Promise<void> {
+  const supabase = getSupabase();
+  const { data, error } = await supabase
+    .from('units')
+    .select('id, name')
+    .order('name');
+  if (error || !data) return;
+  await db.units.bulkPut(data as Unit[]);
+}
+
+export async function pullProducts(): Promise<void> {
+  const supabase = getSupabase();
+
+  const { data: products, error: pErr } = await supabase
+    .from('products')
+    .select('*')
+    .eq('active', true)
+    .order('name');
+  if (pErr || !products) return;
+
+  const { data: barcodes } = await supabase
+    .from('product_barcodes')
+    .select('*');
+
+  const { data: punits } = await supabase
+    .from('product_units')
+    .select('*');
+
+  await db.transaction('rw', [db.products, db.product_barcodes, db.product_units], async () => {
+    await db.products.bulkPut(products as Product[]);
+    if (barcodes) await db.product_barcodes.bulkPut(barcodes as ProductBarcode[]);
+    if (punits) await db.product_units.bulkPut(punits);
+  });
+}
+
+export async function pullSuppliers(): Promise<void> {
+  const supabase = getSupabase();
+  const { data, error } = await supabase.from('suppliers').select('*');
+  if (error || !data) return;
+  await db.suppliers.bulkPut(data as Supplier[]);
+}
+
+export async function pullCustomers(): Promise<void> {
+  const supabase = getSupabase();
+  const { data, error } = await supabase.from('customers').select('*');
+  if (error || !data) return;
+  await db.customers.bulkPut(data as Customer[]);
+}
+
+export async function pullStockBatches(): Promise<void> {
+  const supabase = getSupabase();
+  const { data, error } = await supabase
+    .from('stock_batches')
+    .select('*')
+    .gt('qty_remaining_base', 0);
+  if (error || !data) return;
+  await db.stock_batches.bulkPut(data as StockBatch[]);
+}
+
+export async function pullSales(limitDays = 90): Promise<void> {
+  const supabase = getSupabase();
+  const since = new Date();
+  since.setDate(since.getDate() - limitDays);
+
+  const { data: sales, error: sErr } = await supabase
+    .from('sales')
+    .select('*')
+    .gte('sold_at', since.toISOString())
+    .order('sold_at', { ascending: false });
+  if (sErr || !sales) return;
+
+  const saleIds = sales.map((s: Sale) => s.id);
+  const { data: items } = await supabase
+    .from('sale_items')
+    .select('*')
+    .in('sale_id', saleIds);
+
+  await db.transaction('rw', [db.sales, db.sale_items], async () => {
+    await db.sales.bulkPut(sales as Sale[]);
+    if (items) await db.sale_items.bulkPut(items as SaleItem[]);
+  });
+}
+
+export async function pullReceipts(limitDays = 90): Promise<void> {
+  const supabase = getSupabase();
+  const since = new Date();
+  since.setDate(since.getDate() - limitDays);
+
+  const { data: receipts, error: rErr } = await supabase
+    .from('receipts')
+    .select('*')
+    .gte('received_at', since.toISOString())
+    .order('received_at', { ascending: false });
+  if (rErr || !receipts) return;
+
+  const rIds = receipts.map((r: Receipt) => r.id);
+  const { data: items } = await supabase
+    .from('receipt_items')
+    .select('*')
+    .in('receipt_id', rIds);
+
+  await db.transaction('rw', [db.receipts, db.receipt_items], async () => {
+    await db.receipts.bulkPut(receipts as Receipt[]);
+    if (items) await db.receipt_items.bulkPut(items as ReceiptItem[]);
+  });
+}
+
+// ─────────────────────────────────────────────────────────────
+// PUSH: produk baru/edit dari lokal ke Supabase
+// ─────────────────────────────────────────────────────────────
+
+export async function pushProduct(productId: string): Promise<boolean> {
+  const supabase = getSupabase();
+  const product = await db.products.get(productId);
+  if (!product) return false;
+
+  const { error } = await supabase
+    .from('products')
+    .upsert(product, { onConflict: 'id' });
+  if (error) {
+    console.error('[sync] pushProduct error:', error.message);
+    return false;
+  }
+
+  // Sync barcodes
+  const barcodes = await db.product_barcodes
+    .where('product_id')
+    .equals(productId)
+    .toArray();
+  if (barcodes.length > 0) {
+    await supabase
+      .from('product_barcodes')
+      .upsert(barcodes, { onConflict: 'id' });
+  }
+
+  return true;
+}
+
+// ─────────────────────────────────────────────────────────────
+// FULL SYNC: pull semua master + push semua pending
+// Dipanggil saat app pertama buka (online) atau saat koneksi pulih
+// ─────────────────────────────────────────────────────────────
+
+export async function fullSync(): Promise<{ pulled: string[]; pushed: number }> {
+  const pulled: string[] = [];
+  let pushed = 0;
+
+  try {
+    await pullCategories(); pulled.push('categories');
+    await pullUnits();      pulled.push('units');
+    await pullProducts();   pulled.push('products');
+    await pullSuppliers();  pulled.push('suppliers');
+    await pullCustomers();  pulled.push('customers');
+    await pullStockBatches(); pulled.push('stock_batches');
+    await pullSales();      pulled.push('sales');
+    await pullReceipts();   pulled.push('receipts');
+
+    const mv = await pushStockMovements();
+    const sl = await pushSales();
+    const rc = await pushReceipts();
+    pushed = mv + sl + rc;
+  } catch (err) {
+    console.warn('[sync] fullSync error:', err);
+  }
+
+  return { pulled, pushed };
+}

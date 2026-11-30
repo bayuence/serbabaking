@@ -1,0 +1,346 @@
+import { useEffect, useState } from 'preact/hooks';
+import { db } from '../lib/db';
+import { getAllProductStocks } from '../lib/ledger';
+import { formatQty, formatRupiah, newId } from '../lib/format';
+import type { Category, Product, ProductBarcode, Unit, User } from '../types/models';
+import { isOwner } from '../stores/auth';
+import { Icon } from '../components/Icon';
+import { BarcodeLabelModal } from '../components/BarcodeLabelModal';
+
+interface BarangPageProps {
+  user: User;
+}
+
+export function BarangPage({ user }: BarangPageProps) {
+  const owner = isOwner(user);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [barcodes, setBarcodes] = useState<ProductBarcode[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [units, setUnits] = useState<Unit[]>([]);
+  const [stockMap, setStockMap] = useState<Record<string, number>>({});
+  const [search, setSearch] = useState('');
+
+  const [editing, setEditing] = useState<Product | null>(null);
+  const [showForm, setShowForm] = useState(false);
+  const [formName, setFormName] = useState('');
+  const [formSku, setFormSku] = useState('');
+  const [formBrand, setFormBrand] = useState('');
+  const [formCatId, setFormCatId] = useState('');
+  const [formUnitId, setFormUnitId] = useState('');
+  const [formBuyPrice, setFormBuyPrice] = useState('0');
+  const [formSellPrice, setFormSellPrice] = useState('0');
+  const [formWholesalePrice, setFormWholesalePrice] = useState('0');
+  const [formMinStock, setFormMinStock] = useState('5');
+  const [formNewBarcode, setFormNewBarcode] = useState('');
+
+  const [labelTarget, setLabelTarget] = useState<{
+    name: string; barcode: string; sellPrice: number; unitName: string;
+  } | null>(null);
+
+  const loadData = async () => {
+    const [p, b, c, u, s] = await Promise.all([
+      db.products.filter((x) => x.active).toArray(),
+      db.product_barcodes.toArray(),
+      db.categories.toArray(),
+      db.units.toArray(),
+      getAllProductStocks(),
+    ]);
+    setProducts(p); setBarcodes(b); setCategories(c); setUnits(u); setStockMap(s);
+  };
+
+  useEffect(() => { loadData(); }, []);
+
+  const unitMap = new Map(units.map((u) => [u.id, u]));
+  const catMap = new Map(categories.map((c) => [c.id, c]));
+
+  const openCreate = () => {
+    setEditing(null);
+    setFormName(''); setFormSku('SBM-' + Date.now().toString().slice(-4));
+    setFormBrand(''); setFormCatId(categories[0]?.id ?? '');
+    setFormUnitId(units[0]?.id ?? ''); setFormBuyPrice('0');
+    setFormSellPrice('0'); setFormWholesalePrice('0');
+    setFormMinStock('5'); setFormNewBarcode('2000' + Date.now().toString().slice(-9));
+    setShowForm(true);
+  };
+
+  const openEdit = (p: Product) => {
+    setEditing(p); setFormName(p.name); setFormSku(p.sku);
+    setFormBrand(p.brand); setFormCatId(p.category_id);
+    setFormUnitId(p.base_unit_id); setFormBuyPrice(String(p.buy_price_last));
+    setFormSellPrice(String(p.sell_price)); setFormWholesalePrice(String(p.wholesale_price));
+    setFormMinStock(String(p.min_stock)); setFormNewBarcode('');
+    setShowForm(true);
+  };
+
+  const handleSave = async (e: Event) => {
+    e.preventDefault();
+    if (!formName.trim()) return;
+    if (editing) {
+      await db.products.update(editing.id, {
+        name: formName.trim(), sku: formSku.trim(), brand: formBrand.trim(),
+        category_id: formCatId, base_unit_id: formUnitId,
+        buy_price_last: owner ? Number(formBuyPrice) || 0 : editing.buy_price_last,
+        sell_price: Number(formSellPrice) || 0,
+        wholesale_price: Number(formWholesalePrice) || 0,
+        min_stock: Number(formMinStock) || 0,
+      });
+      if (formNewBarcode.trim()) {
+        await db.product_barcodes.add({
+          id: newId(), product_id: editing.id, barcode: formNewBarcode.trim(),
+          unit_id: formUnitId, qty_per_scan: 1,
+        });
+      }
+    } else {
+      const id = newId();
+      await db.products.add({
+        id, sku: formSku.trim() || 'SBM-' + Date.now().toString().slice(-5),
+        name: formName.trim(), brand: formBrand.trim(), category_id: formCatId,
+        base_unit_id: formUnitId, buy_price_last: Number(formBuyPrice) || 0,
+        sell_price: Number(formSellPrice) || 0, wholesale_price: Number(formWholesalePrice) || 0,
+        min_stock: Number(formMinStock) || 5, track_expiry: true, active: true,
+        created_at: new Date().toISOString(),
+      });
+      if (formNewBarcode.trim()) {
+        await db.product_barcodes.add({
+          id: newId(), product_id: id, barcode: formNewBarcode.trim(),
+          unit_id: formUnitId, qty_per_scan: 1,
+        });
+      }
+    }
+    setShowForm(false);
+    await loadData();
+  };
+
+  const q = search.trim().toLowerCase();
+  const filtered = products.filter((p) => {
+    if (!q) return true;
+    const pBarcodes = barcodes.filter((b) => b.product_id === p.id).map((b) => b.barcode);
+    return (
+      p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q) ||
+      p.brand.toLowerCase().includes(q) || pBarcodes.some((bc) => bc.toLowerCase().includes(q))
+    );
+  });
+
+  return (
+    <div className="space-y-4">
+      {/* Toolbar */}
+      <div className="flex gap-2">
+        <div className="relative flex-1">
+          <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400">
+            <Icon name="search" className="w-4 h-4" />
+          </span>
+          <input
+            type="text" value={search}
+            onInput={(e) => setSearch((e.target as HTMLInputElement).value)}
+            placeholder="Cari nama, SKU, barcode..."
+            className="w-full min-h-[44px] pl-10 pr-3 rounded-2xl bg-white border border-stone-200 text-sm shadow-[0_1px_3px_rgba(0,0,0,0.05)] focus:outline-none focus:border-amber-600"
+          />
+        </div>
+        {owner && (
+          <button
+            type="button" onClick={openCreate}
+            className="min-h-[44px] px-4 rounded-2xl bg-amber-700 text-white font-bold text-sm flex items-center gap-1.5 shadow-sm active:scale-95 cursor-pointer transition"
+          >
+            <Icon name="plus" className="w-4 h-4" />
+            <span>Tambah</span>
+          </button>
+        )}
+      </div>
+
+      <p className="text-xs text-stone-500 px-1">{filtered.length} barang ditemukan</p>
+
+      {/* Product Cards */}
+      <div className="space-y-2.5">
+        {filtered.map((p) => {
+          const pBarcodes = barcodes.filter((b) => b.product_id === p.id);
+          const primaryBarcode = pBarcodes[0]?.barcode ?? p.sku;
+          const unitName = unitMap.get(p.base_unit_id)?.name ?? '';
+          const stock = stockMap[p.id] ?? 0;
+          const lowStock = stock <= p.min_stock;
+
+          return (
+            <div key={p.id} className="bg-white rounded-2xl shadow-[0_1px_3px_rgba(0,0,0,0.05)] border border-stone-100 p-4">
+              <div className="flex items-start gap-3">
+                <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                  lowStock ? 'bg-amber-100 text-amber-700' : 'bg-stone-100 text-stone-500'
+                }`}>
+                  <Icon name="package" className="w-5 h-5" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-sm text-stone-900 leading-snug truncate">{p.name}</div>
+                      <div className="text-[11px] text-stone-500 mt-0.5">
+                        {p.sku}{p.brand ? ` | ${p.brand}` : ''} | {catMap.get(p.category_id)?.name}
+                      </div>
+                    </div>
+                    <span className={`px-2.5 py-1 rounded-full text-xs font-bold shrink-0 ${
+                      lowStock ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700'
+                    }`}>
+                      {formatQty(stock)} {unitName}
+                    </span>
+                  </div>
+
+                  {/* Barcode chips */}
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    {pBarcodes.map((bc) => (
+                      <span key={bc.id} className="px-2 py-0.5 rounded-lg bg-stone-100 text-stone-600 font-mono text-[11px]">
+                        {bc.barcode}
+                      </span>
+                    ))}
+                  </div>
+
+                  {/* Price row */}
+                  <div className="mt-2.5 flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-sm font-extrabold text-amber-700">
+                        {formatRupiah(p.sell_price)} / {unitName}
+                      </div>
+                      {owner && (
+                        <div className="text-[11px] text-stone-400 mt-0.5">
+                          Beli: {formatRupiah(p.buy_price_last)} | Grosir: {formatRupiah(p.wholesale_price)}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setLabelTarget({ name: p.name, barcode: primaryBarcode, sellPrice: p.sell_price, unitName })}
+                        className="w-9 h-9 rounded-xl bg-stone-100 flex items-center justify-center text-stone-600 active:scale-95 cursor-pointer"
+                        aria-label="Cetak label"
+                      >
+                        <Icon name="printer" className="w-4 h-4" />
+                      </button>
+                      {owner && (
+                        <button
+                          type="button" onClick={() => openEdit(p)}
+                          className="w-9 h-9 rounded-xl bg-stone-100 flex items-center justify-center text-stone-600 active:scale-95 cursor-pointer"
+                          aria-label="Edit"
+                        >
+                          <Icon name="edit" className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Bottom Sheet Form */}
+      {showForm && (
+        <div className="fixed inset-0 z-50 bg-stone-900/60 flex items-end sm:items-center justify-center">
+          <div className="bg-white rounded-t-3xl sm:rounded-2xl w-full max-w-[440px] shadow-2xl max-h-[90dvh] overflow-y-auto">
+            <div className="sticky top-0 bg-white px-5 pt-4 pb-3 border-b border-stone-100">
+              <div className="w-10 h-1 bg-stone-300 rounded-full mx-auto mb-3 sm:hidden" />
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-bold text-stone-900">
+                  {editing ? 'Ubah Data Barang' : 'Tambah Barang Baru'}
+                </h3>
+                <button type="button" onClick={() => setShowForm(false)}
+                  className="w-9 h-9 rounded-full bg-stone-100 flex items-center justify-center text-stone-500 cursor-pointer">
+                  <Icon name="close" className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            <form onSubmit={handleSave} className="p-5 space-y-3 pb-8">
+              <div>
+                <label className="block text-xs font-bold text-stone-600 mb-1">Nama Barang</label>
+                <input type="text" required value={formName}
+                  onInput={(e) => setFormName((e.target as HTMLInputElement).value)}
+                  className="w-full min-h-[48px] px-4 rounded-2xl bg-stone-50 border border-stone-200 text-base font-semibold focus:outline-none focus:border-amber-600" />
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold text-stone-600 mb-1">SKU</label>
+                  <input type="text" value={formSku}
+                    onInput={(e) => setFormSku((e.target as HTMLInputElement).value)}
+                    className="w-full min-h-[44px] px-3 rounded-xl bg-stone-50 border border-stone-200 text-sm" />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-stone-600 mb-1">Merek</label>
+                  <input type="text" value={formBrand}
+                    onInput={(e) => setFormBrand((e.target as HTMLInputElement).value)}
+                    className="w-full min-h-[44px] px-3 rounded-xl bg-stone-50 border border-stone-200 text-sm" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold text-stone-600 mb-1">Kategori</label>
+                  <select value={formCatId} onChange={(e) => setFormCatId((e.target as HTMLSelectElement).value)}
+                    className="w-full min-h-[44px] px-3 rounded-xl bg-stone-50 border border-stone-200 text-sm">
+                    {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-stone-600 mb-1">Satuan Dasar</label>
+                  <select value={formUnitId} onChange={(e) => setFormUnitId((e.target as HTMLSelectElement).value)}
+                    className="w-full min-h-[44px] px-3 rounded-xl bg-stone-50 border border-stone-200 text-sm">
+                    {units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {owner && (
+                  <div>
+                    <label className="block text-[11px] font-bold text-stone-600 mb-1">Harga Beli</label>
+                    <input type="number" min={0} value={formBuyPrice}
+                      onInput={(e) => setFormBuyPrice((e.target as HTMLInputElement).value)}
+                      className="w-full min-h-[44px] px-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm" />
+                  </div>
+                )}
+                <div>
+                  <label className="block text-[11px] font-bold text-stone-600 mb-1">Harga Jual</label>
+                  <input type="number" min={0} value={formSellPrice}
+                    onInput={(e) => setFormSellPrice((e.target as HTMLInputElement).value)}
+                    className="w-full min-h-[44px] px-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm" />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-stone-600 mb-1">Harga Grosir</label>
+                  <input type="number" min={0} value={formWholesalePrice}
+                    onInput={(e) => setFormWholesalePrice((e.target as HTMLInputElement).value)}
+                    className="w-full min-h-[44px] px-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold text-stone-600 mb-1">Stok Minimum</label>
+                  <input type="number" min={0} value={formMinStock}
+                    onInput={(e) => setFormMinStock((e.target as HTMLInputElement).value)}
+                    className="w-full min-h-[44px] px-3 rounded-xl bg-stone-50 border border-stone-200" />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-stone-600 mb-1">
+                    {editing ? 'Tambah Barcode' : 'Barcode'}
+                  </label>
+                  <input type="text" value={formNewBarcode}
+                    onInput={(e) => setFormNewBarcode((e.target as HTMLInputElement).value)}
+                    placeholder="Opsional..." className="w-full min-h-[44px] px-3 rounded-xl bg-stone-50 border border-stone-200 font-mono text-sm" />
+                </div>
+              </div>
+              <div className="pt-2 grid grid-cols-2 gap-2.5">
+                <button type="button" onClick={() => setShowForm(false)}
+                  className="min-h-[48px] rounded-2xl bg-stone-100 font-bold text-sm text-stone-700 cursor-pointer">
+                  Batal
+                </button>
+                <button type="submit"
+                  className="min-h-[48px] rounded-2xl bg-amber-700 text-white font-bold text-sm active:scale-[0.99] cursor-pointer transition">
+                  Simpan
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      <BarcodeLabelModal
+        open={labelTarget !== null} onClose={() => setLabelTarget(null)}
+        productName={labelTarget?.name ?? ''} barcode={labelTarget?.barcode ?? ''}
+        sellPrice={labelTarget?.sellPrice ?? 0} unitName={labelTarget?.unitName ?? ''}
+      />
+    </div>
+  );
+}
