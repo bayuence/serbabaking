@@ -346,6 +346,7 @@ export function ScanGate({ onConfirm, showOwnerPrice = false }: ScanGateProps) {
     );
   }
 
+  const renderPostScan = () => {
   // ── STEP: known (produk dikenal) ───────────────────────────────────────────
   if (step === 'known') {
     const catName = categories.find((c) => c.id === foundProduct?.category_id)?.name ?? '-';
@@ -669,4 +670,13 @@ export function ScanGate({ onConfirm, showOwnerPrice = false }: ScanGateProps) {
   }
 
   return null;
+  };
+
+  return (
+    <div class="fixed inset-0 z-50 bg-stone-900/60 flex items-end sm:items-center justify-center">
+      <div class="bg-white rounded-t-3xl sm:rounded-2xl w-full max-w-[440px] shadow-2xl max-h-[90dvh] overflow-y-auto p-5">
+        {renderPostScan()}
+      </div>
+    </div>
+  );
 }
