@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { ensureSeedData } from './lib/seed';
 import { getSesi, hapusSesi, sessionToUser, type UserSession } from './lib/sesi';
+import { isOwner } from './stores/auth';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage, type NavTab } from './pages/DashboardPage';
 import { KasirPage } from './pages/KasirPage';
@@ -11,14 +12,17 @@ import { OpnamePage } from './pages/OpnamePage';
 import { LaporanPage } from './pages/LaporanPage';
 import { Icon, type IconName } from './components/Icon';
 
-const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: IconName }> = [
-  { id: 'dashboard', label: 'Beranda', icon: 'dashboard' },
-  { id: 'kasir', label: 'Kasir', icon: 'cashier' },
-  { id: 'masuk', label: 'Masuk', icon: 'inbox' },
-  { id: 'barang', label: 'Barang', icon: 'package' },
-  { id: 'stok', label: 'Stok', icon: 'layers' },
-  { id: 'audit', label: 'Audit', icon: 'check' },
-  { id: 'laporan', label: 'Laporan', icon: 'chart' },
+const OPERATIONAL_NAV: Array<{ id: NavTab; label: string; fullLabel: string; icon: IconName }> = [
+  { id: 'dashboard', label: 'Beranda', fullLabel: 'Beranda', icon: 'dashboard' },
+  { id: 'kasir', label: 'Kasir', fullLabel: 'Kasir Penjualan', icon: 'cashier' },
+  { id: 'masuk', label: 'Masuk', fullLabel: 'Barang Masuk', icon: 'inbox' },
+  { id: 'barang', label: 'Barang', fullLabel: 'Data Barang', icon: 'package' },
+  { id: 'stok', label: 'Stok', fullLabel: 'Stok & Kartu Stok', icon: 'layers' },
+];
+
+const ADMIN_NAV: Array<{ id: NavTab; label: string; fullLabel: string; icon: IconName }> = [
+  { id: 'audit', label: 'Audit', fullLabel: 'Audit Stok (Opname)', icon: 'check' },
+  { id: 'laporan', label: 'Laporan', fullLabel: 'Laporan Penjualan', icon: 'chart' },
 ];
 
 const PAGE_TITLES: Record<NavTab, string> = {
@@ -35,6 +39,7 @@ export function App() {
   const [ready, setReady] = useState(false);
   const [session, setSession] = useState<UserSession | null>(null);
   const [tab, setTab] = useState<NavTab>('dashboard');
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [online, setOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
 
   useEffect(() => {
@@ -80,12 +85,28 @@ export function App() {
   }
 
   const user = sessionToUser(session);
+  const owner = isOwner(user);
+
+  const selectTab = (next: NavTab) => {
+    setTab(next);
+    setDrawerOpen(false);
+  };
 
   return (
     <div className="min-h-[100dvh] max-w-[440px] mx-auto bg-[#F4F5F7] sm:shadow-2xl sm:border-x sm:border-stone-200/80 relative flex flex-col">
       {/* Modern Mobile Top App Bar */}
       <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-stone-100 px-4 h-14 flex items-center justify-between gap-2 no-print">
         <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            className="w-9 h-9 rounded-xl bg-stone-100 hover:bg-stone-200 active:scale-95 text-stone-700 flex items-center justify-center cursor-pointer transition shrink-0"
+            aria-label="Buka menu"
+          >
+            <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
           {session.foto ? (
             <img
               src={session.foto}
@@ -145,13 +166,109 @@ export function App() {
         {tab === 'masuk' && <MasukPage user={user} />}
         {tab === 'barang' && <BarangPage user={user} />}
         {tab === 'stok' && <StokPage user={user} />}
-        {tab === 'audit' && <OpnamePage user={user} />}
-        {tab === 'laporan' && <LaporanPage user={user} />}
+        {tab === 'audit' && owner && <OpnamePage user={user} />}
+        {tab === 'laporan' && owner && <LaporanPage user={user} />}
       </main>
 
-      {/* Modern Mobile Bottom Tab Bar */}
-      <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[440px] z-30 bg-white/95 backdrop-blur-md border-t border-stone-100 grid grid-cols-7 pb-[env(safe-area-inset-bottom)] no-print shadow-[0_-4px_20px_rgba(0,0,0,0.05)]">
-        {NAV_ITEMS.map((item) => {
+      {/* Sidebar Drawer */}
+      {drawerOpen && (
+        <div className="fixed inset-0 z-50 flex justify-center bg-stone-900/50 backdrop-blur-[1px]" onClick={() => setDrawerOpen(false)}>
+          <div className="w-full max-w-[440px] flex">
+            <aside
+              className="w-72 max-w-[82%] bg-white h-full shadow-2xl flex flex-col justify-between p-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="space-y-5 overflow-y-auto">
+                {/* User Info */}
+                <div className="flex items-center justify-between pb-3 border-b border-stone-100">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-800 font-bold text-sm flex items-center justify-center shrink-0">
+                      {session.nama.slice(0, 2).toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-stone-900 truncate">{session.nama}</div>
+                      <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${owner ? 'bg-amber-100 text-amber-800' : 'bg-stone-100 text-stone-600'}`}>
+                        {owner ? 'Admin / Pemilik' : 'Karyawan'}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDrawerOpen(false)}
+                    className="w-8 h-8 rounded-full bg-stone-100 flex items-center justify-center text-stone-500 cursor-pointer"
+                  >
+                    <Icon name="close" className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Menu Operasional */}
+                <div className="space-y-1">
+                  <div className="px-2 text-[11px] font-bold text-stone-400 uppercase tracking-wider">
+                    Menu Operasional
+                  </div>
+                  {OPERATIONAL_NAV.map((item) => {
+                    const active = tab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => selectTab(item.id)}
+                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold cursor-pointer transition ${
+                          active ? 'bg-amber-50 text-amber-800' : 'text-stone-700 hover:bg-stone-50'
+                        }`}
+                      >
+                        <Icon name={item.icon} className="w-5 h-5 shrink-0" />
+                        <span>{item.fullLabel}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Menu Admin (khusus Admin/Pemilik) */}
+                {owner && (
+                  <div className="space-y-1 pt-2 border-t border-stone-100">
+                    <div className="px-2 text-[11px] font-bold text-amber-700 uppercase tracking-wider">
+                      Menu Admin
+                    </div>
+                    {ADMIN_NAV.map((item) => {
+                      const active = tab === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => selectTab(item.id)}
+                          className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold cursor-pointer transition ${
+                            active ? 'bg-amber-50 text-amber-800' : 'text-stone-700 hover:bg-stone-50'
+                          }`}
+                        >
+                          <Icon name={item.icon} className="w-5 h-5 shrink-0" />
+                          <span>{item.fullLabel}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  hapusSesi();
+                  setSession(null);
+                }}
+                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-sm font-bold cursor-pointer"
+              >
+                <Icon name="logout" className="w-4 h-4" />
+                <span>Keluar Akun</span>
+              </button>
+            </aside>
+          </div>
+        </div>
+      )}
+
+      {/* Modern Mobile Bottom Tab Bar (Operasional Harian) */}
+      <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[440px] z-30 bg-white/95 backdrop-blur-md border-t border-stone-100 grid grid-cols-5 pb-[env(safe-area-inset-bottom)] no-print shadow-[0_-4px_20px_rgba(0,0,0,0.05)]">
+        {OPERATIONAL_NAV.map((item) => {
           const active = tab === item.id;
           return (
             <button
