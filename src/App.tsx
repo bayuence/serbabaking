@@ -10,6 +10,7 @@ import { BarangPage } from './pages/BarangPage';
 import { RiwayatPage } from './pages/RiwayatPage';
 import { OpnamePage } from './pages/OpnamePage';
 import { LaporanPage } from './pages/LaporanPage';
+import { MasterDataPage } from './pages/MasterDataPage';
 import { Icon, type IconName } from './components/Icon';
 
 const OPERATIONAL_NAV: Array<{ id: NavTab; label: string; fullLabel: string; icon: IconName }> = [
@@ -23,6 +24,7 @@ const OPERATIONAL_NAV: Array<{ id: NavTab; label: string; fullLabel: string; ico
 const ADMIN_NAV: Array<{ id: NavTab; label: string; fullLabel: string; icon: IconName }> = [
   { id: 'audit', label: 'Audit', fullLabel: 'Audit Stok (Opname)', icon: 'check' },
   { id: 'laporan', label: 'Laporan', fullLabel: 'Laporan Penjualan', icon: 'chart' },
+  { id: 'master', label: 'Master', fullLabel: 'Kelola Kategori & Satuan', icon: 'package' },
 ];
 
 const PAGE_TITLES: Record<NavTab, string> = {
@@ -33,6 +35,7 @@ const PAGE_TITLES: Record<NavTab, string> = {
   riwayat: 'Riwayat Aktivitas',
   audit: 'Audit Stok',
   laporan: 'Laporan Penjualan',
+  master: 'Kategori & Satuan',
 };
 
 export function App() {
@@ -168,6 +171,7 @@ export function App() {
         {tab === 'riwayat' && <RiwayatPage />}
         {tab === 'audit' && owner && <OpnamePage user={user} />}
         {tab === 'laporan' && owner && <LaporanPage user={user} />}
+        {tab === 'master' && owner && <MasterDataPage />}
       </main>
 
       {/* Sidebar Drawer */}
