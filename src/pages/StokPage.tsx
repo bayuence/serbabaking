@@ -2,9 +2,10 @@ import { useEffect, useState } from 'preact/hooks';
 import { db } from '../lib/db';
 import { adjustStock, getAllProductStocks, sortBatchesFEFO } from '../lib/ledger';
 import { daysUntil, formatDate, formatDateTime, formatQty } from '../lib/format';
-import type { Product, StockBatch, StockMovement, Unit, User } from '../types/models';
+import type { Product, ProductBarcode, StockBatch, StockMovement, Unit, User } from '../types/models';
 import { isOwner } from '../stores/auth';
 import { Icon } from '../components/Icon';
+import { Scanner } from '../components/Scanner';
 
 interface StokPageProps { user: User; }
 type FilterMode = 'all' | 'low' | 'expiry' | 'zero';
@@ -21,15 +22,18 @@ export function StokPage({ user }: StokPageProps) {
   const [adjDiff, setAdjDiff] = useState('');
   const [adjReason, setAdjReason] = useState('');
   const [adjError, setAdjError] = useState('');
+  const [scanningStok, setScanningStok] = useState(false);
+  const [barcodes, setBarcodes] = useState<ProductBarcode[]>([]);
 
   const loadData = async () => {
-    const [p, u, s, b] = await Promise.all([
+    const [p, u, s, b, bc] = await Promise.all([
       db.products.filter((x) => x.active).toArray(),
       db.units.toArray(),
       getAllProductStocks(),
       db.stock_batches.filter((x) => x.qty_remaining_base > 0).toArray(),
+      db.product_barcodes.toArray(),
     ]);
-    setProducts(p); setUnits(u); setStockMap(s); setBatches(b);
+    setProducts(p); setUnits(u); setStockMap(s); setBatches(b); setBarcodes(bc);
   };
 
   useEffect(() => { loadData(); }, []);
@@ -75,8 +79,43 @@ export function StokPage({ user }: StokPageProps) {
     ['all', 'Semua'], ['low', 'Menipis'], ['expiry', 'Kadaluarsa'], ['zero', 'Kosong'],
   ];
 
+  const handleScanStok = async (code: string) => {
+    setScanningStok(false);
+    const bc = barcodes.find((b) => b.barcode === code);
+    const prod = bc ? products.find((p) => p.id === bc.product_id) : products.find((p) => p.sku === code);
+    if (prod) await openStockCard(prod);
+    else alert(`Barcode "${code}" tidak ditemukan di data stok.`);
+  };
+
   return (
     <div className="space-y-4">
+      {/* Scan-to-Check */}
+      {scanningStok ? (
+        <div className="bg-white rounded-2xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.06)] space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="text-sm font-bold text-stone-900">Scan Cek Kartu Stok</div>
+            <button
+              type="button"
+              onClick={() => setScanningStok(false)}
+              className="text-xs font-semibold text-stone-500 px-2.5 py-1 rounded-lg bg-stone-100 cursor-pointer"
+            >
+              Tutup
+            </button>
+          </div>
+          <Scanner onScan={handleScanStok} placeholder="Ketik atau scan barcode / SKU..." />
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setScanningStok(true)}
+          style={{ background: 'linear-gradient(135deg,#0f766e,#0d9488)' }}
+          className="w-full min-h-[46px] rounded-2xl text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm active:scale-[0.99] cursor-pointer transition"
+        >
+          <Icon name="barcode" className="w-5 h-5" />
+          <span>Scan Barcode untuk Cek Kartu Stok</span>
+        </button>
+      )}
+
       {/* Filter Chips */}
       <div className="flex gap-2 no-scrollbar overflow-x-auto pb-1">
         {FILTERS.map(([key, label]) => (

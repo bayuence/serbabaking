@@ -7,6 +7,7 @@ import { KasirPage } from './pages/KasirPage';
 import { MasukPage } from './pages/MasukPage';
 import { BarangPage } from './pages/BarangPage';
 import { StokPage } from './pages/StokPage';
+import { OpnamePage } from './pages/OpnamePage';
 import { LaporanPage } from './pages/LaporanPage';
 import { Icon, type IconName } from './components/Icon';
 
@@ -16,6 +17,7 @@ const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: IconName }> = [
   { id: 'masuk', label: 'Masuk', icon: 'inbox' },
   { id: 'barang', label: 'Barang', icon: 'package' },
   { id: 'stok', label: 'Stok', icon: 'layers' },
+  { id: 'audit', label: 'Audit', icon: 'check' },
   { id: 'laporan', label: 'Laporan', icon: 'chart' },
 ];
 
@@ -25,6 +27,7 @@ const PAGE_TITLES: Record<NavTab, string> = {
   masuk: 'Barang Masuk',
   barang: 'Data Barang',
   stok: 'Stok & Kartu Stok',
+  audit: 'Audit Stok',
   laporan: 'Laporan Penjualan',
 };
 
@@ -142,11 +145,12 @@ export function App() {
         {tab === 'masuk' && <MasukPage user={user} />}
         {tab === 'barang' && <BarangPage user={user} />}
         {tab === 'stok' && <StokPage user={user} />}
+        {tab === 'audit' && <OpnamePage user={user} />}
         {tab === 'laporan' && <LaporanPage user={user} />}
       </main>
 
       {/* Modern Mobile Bottom Tab Bar */}
-      <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[440px] z-30 bg-white/95 backdrop-blur-md border-t border-stone-100 grid grid-cols-6 pb-[env(safe-area-inset-bottom)] no-print shadow-[0_-4px_20px_rgba(0,0,0,0.05)]">
+      <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[440px] z-30 bg-white/95 backdrop-blur-md border-t border-stone-100 grid grid-cols-7 pb-[env(safe-area-inset-bottom)] no-print shadow-[0_-4px_20px_rgba(0,0,0,0.05)]">
         {NAV_ITEMS.map((item) => {
           const active = tab === item.id;
           return (

@@ -6,6 +6,7 @@ import type { Category, Product, ProductBarcode, Unit, User } from '../types/mod
 import { isOwner } from '../stores/auth';
 import { Icon } from '../components/Icon';
 import { BarcodeLabelModal } from '../components/BarcodeLabelModal';
+import { Scanner } from '../components/Scanner';
 
 interface BarangPageProps {
   user: User;
@@ -36,6 +37,8 @@ export function BarangPage({ user }: BarangPageProps) {
   const [labelTarget, setLabelTarget] = useState<{
     name: string; barcode: string; sellPrice: number; unitName: string;
   } | null>(null);
+  const [scanningBarang, setScanningBarang] = useState(false);
+  const [scanResult, setScanResult] = useState<{ product: Product; stock: number } | null>(null);
 
   const loadData = async () => {
     const [p, b, c, u, s] = await Promise.all([
@@ -121,8 +124,42 @@ export function BarangPage({ user }: BarangPageProps) {
     );
   });
 
+  const handleScanBarang = (code: string) => {
+    const bc = barcodes.find((b) => b.barcode === code);
+    const prod = bc ? products.find((p) => p.id === bc.product_id) : products.find((p) => p.sku === code);
+    setScanningBarang(false);
+    if (prod) setScanResult({ product: prod, stock: stockMap[prod.id] ?? 0 });
+    else alert(`Barcode "${code}" belum terdaftar di Data Barang.`);
+  };
+
   return (
     <div className="space-y-4">
+      {/* Scan-to-Find */}
+      {scanningBarang ? (
+        <div className="bg-white rounded-2xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.06)] space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="text-sm font-bold text-stone-900">Scan Barcode Barang</div>
+            <button
+              type="button"
+              onClick={() => setScanningBarang(false)}
+              className="text-xs font-semibold text-stone-500 px-2.5 py-1 rounded-lg bg-stone-100 cursor-pointer"
+            >
+              Tutup
+            </button>
+          </div>
+          <Scanner onScan={handleScanBarang} placeholder="Ketik atau scan barcode / SKU..." />
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setScanningBarang(true)}
+          className="w-full min-h-[46px] rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.99] cursor-pointer transition"
+        >
+          <Icon name="barcode" className="w-5 h-5" />
+          <span>Scan Barcode untuk Cari / Edit Barang</span>
+        </button>
+      )}
+
       {/* Toolbar */}
       <div className="flex gap-2">
         <div className="relative flex-1">
@@ -332,6 +369,73 @@ export function BarangPage({ user }: BarangPageProps) {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {scanResult && (
+        <div className="fixed inset-0 z-50 bg-stone-900/60 flex items-end sm:items-center justify-center">
+          <div className="bg-white rounded-t-3xl sm:rounded-2xl w-full max-w-[440px] shadow-2xl p-5 space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="text-xs font-semibold text-amber-700 uppercase tracking-wide">Hasil Scan Barang</div>
+                <h3 className="text-base font-extrabold text-stone-900 mt-0.5">{scanResult.product.name}</h3>
+                <div className="text-xs text-stone-400 font-mono mt-0.5">{scanResult.product.sku}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setScanResult(null)}
+                className="w-9 h-9 rounded-full bg-stone-100 flex items-center justify-center text-stone-500 cursor-pointer"
+              >
+                <Icon name="close" className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 bg-stone-50 rounded-2xl p-3.5">
+              <div>
+                <div className="text-[11px] text-stone-500">Stok Saat Ini</div>
+                <div className={`text-2xl font-extrabold mt-0.5 ${scanResult.stock <= 0 ? 'text-red-600' : scanResult.stock <= scanResult.product.min_stock ? 'text-amber-600' : 'text-emerald-700'}`}>
+                  {formatQty(scanResult.stock)} {unitMap.get(scanResult.product.base_unit_id)?.name ?? 'pcs'}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-stone-500">Harga Jual</div>
+                <div className="text-lg font-extrabold text-amber-700 mt-0.5">
+                  {formatRupiah(scanResult.product.sell_price)}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const p = scanResult.product;
+                  const unitName = unitMap.get(p.base_unit_id)?.name ?? 'pcs';
+                  const bc = barcodes.find((b) => b.product_id === p.id)?.barcode ?? p.sku;
+                  setScanResult(null);
+                  setLabelTarget({ name: p.name, barcode: bc, sellPrice: p.sell_price, unitName });
+                }}
+                className="min-h-[46px] rounded-2xl bg-stone-100 text-stone-700 font-bold text-sm flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Icon name="printer" className="w-4 h-4" />
+                <span>Cetak Label</span>
+              </button>
+              {owner && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const p = scanResult.product;
+                    setScanResult(null);
+                    openEdit(p);
+                  }}
+                  className="min-h-[46px] rounded-2xl bg-amber-700 text-white font-bold text-sm flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Icon name="edit" className="w-4 h-4" />
+                  <span>Edit Barang</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}
