@@ -245,7 +245,7 @@ export function KehilanganPage({ user }: KehilanganPageProps) {
                         disabled={resolvingId === r.movement.id}
                         class="w-full min-h-[42px] rounded-xl bg-rose-600 text-white text-sm font-bold active:scale-95 transition-transform disabled:opacity-60 flex items-center justify-center gap-1.5"
                       >
-                        <Icon name="minus-circle" className="w-4 h-4" />
+                        <Icon name="minus" className="w-4 h-4" />
                         {resolvingId === r.movement.id ? 'Memproses...' : 'Kurangi Stok Sekarang'}
                       </button>
                     )}
