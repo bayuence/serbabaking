@@ -84,7 +84,7 @@ export function Scanner({
           await video.play();
 
           const detector = new window.BarcodeDetector({
-            formats: ['ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e', 'qr_code'],
+            formats: ['ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e', 'itf', 'codabar', 'qr_code', 'data_matrix'],
           });
 
           let rafId = 0;
