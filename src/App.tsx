@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { ensureSeedData } from './lib/seed';
+import { fullSync } from './lib/sync';
 import { getSesi, hapusSesi, sessionToUser, type UserSession } from './lib/sesi';
 import { isOwner } from './stores/auth';
 import { LoginPage } from './pages/LoginPage';
@@ -67,6 +68,25 @@ export function App() {
     }
     init();
   }, []);
+
+  // Auto-sync otomatis di background setiap 15 detik, saat kembali aktif, atau saat online
+  useEffect(() => {
+    if (!ready || !online) return;
+    fullSync().catch(() => {});
+    const timer = window.setInterval(() => {
+      if (navigator.onLine) fullSync().catch(() => {});
+    }, 15000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        fullSync().catch(() => {});
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [ready, online]);
 
   if (!ready) {
     return (

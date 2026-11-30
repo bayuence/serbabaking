@@ -156,20 +156,32 @@ export function MasukPage({ user }: MasukPageProps) {
         </div>
       )}
 
-      {/* Info Faktur — collapsible */}
-      <div class="bg-white rounded-2xl shadow-[0_1px_3px_rgba(0,0,0,0.05)] border border-stone-100 overflow-hidden">
-        <button
-          type="button"
-          onClick={() => setInfoOpen((v) => !v)}
-          class="w-full px-4 py-3.5 flex items-center justify-between cursor-pointer"
-        >
-          <span class="font-bold text-sm text-stone-800">
-            Info Faktur: <span class="font-mono text-amber-700">{invoiceNo}</span>
-          </span>
-          <Icon name={infoOpen ? 'minus' : 'plus'} className="w-4 h-4 text-stone-400" />
-        </button>
-        {infoOpen && (
-          <div class="px-4 pb-4 space-y-3 border-t border-stone-100 pt-3">
+      {/* Tombol Opsional Info Faktur -> buka Pop-up */}
+      <button
+        type="button"
+        onClick={() => setInfoOpen(true)}
+        class="w-full px-4 py-2.5 rounded-2xl bg-white border border-stone-200 text-xs font-semibold text-stone-600 flex items-center justify-between cursor-pointer active:scale-[0.99]"
+      >
+        <span>
+          Info Faktur (Opsional): <span class="font-mono text-amber-700">{invoiceNo}</span>
+        </span>
+        <span class="text-amber-700 font-bold">Ubah</span>
+      </button>
+
+      {/* Pop-up Info Faktur */}
+      {infoOpen && (
+        <div class="fixed inset-0 z-50 bg-stone-900/60 flex items-end sm:items-center justify-center" onClick={() => setInfoOpen(false)}>
+          <div class="bg-white rounded-t-3xl sm:rounded-2xl w-full max-w-[440px] shadow-2xl p-5 space-y-3" onClick={(e) => e.stopPropagation()}>
+            <div class="flex items-center justify-between">
+              <h3 class="text-base font-bold text-stone-900">Info Faktur (Opsional)</h3>
+              <button
+                type="button"
+                onClick={() => setInfoOpen(false)}
+                class="w-8 h-8 rounded-full bg-stone-100 flex items-center justify-center text-stone-500 cursor-pointer"
+              >
+                <Icon name="close" className="w-4 h-4" />
+              </button>
+            </div>
             <div>
               <label class="block text-xs font-semibold text-stone-500 mb-1">Supplier</label>
               <select
@@ -198,9 +210,16 @@ export function MasukPage({ user }: MasukPageProps) {
                 class="w-full min-h-[44px] px-3 rounded-xl bg-stone-50 border border-stone-200 text-sm"
               />
             </div>
+            <button
+              type="button"
+              onClick={() => setInfoOpen(false)}
+              class="w-full min-h-[44px] rounded-xl bg-amber-700 text-white text-sm font-bold cursor-pointer"
+            >
+              Selesai
+            </button>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Daftar penerimaan */}
       <div class="flex items-center justify-between px-1">
