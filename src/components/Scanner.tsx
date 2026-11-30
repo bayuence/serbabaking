@@ -14,7 +14,10 @@ interface BarcodeDetectorLike {
 
 declare global {
   interface Window {
-    BarcodeDetector?: new (options?: { formats: string[] }) => BarcodeDetectorLike;
+    BarcodeDetector?: {
+      new (options?: { formats: string[] }): BarcodeDetectorLike;
+      getSupportedFormats?: () => Promise<string[]>;
+    };
   }
 }
 
@@ -83,9 +86,14 @@ export function Scanner({
           video.srcObject = stream;
           await video.play();
 
-          const detector = new window.BarcodeDetector({
-            formats: ['ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e', 'itf', 'codabar', 'qr_code', 'data_matrix'],
-          });
+          const allFormats = window.BarcodeDetector.getSupportedFormats
+            ? await window.BarcodeDetector.getSupportedFormats()
+            : [
+                'aztec', 'code_128', 'code_39', 'code_93', 'codabar',
+                'data_matrix', 'ean_13', 'ean_8', 'itf', 'pdf417',
+                'qr_code', 'upc_a', 'upc_e',
+              ];
+          const detector = new window.BarcodeDetector({ formats: allFormats });
 
           let rafId = 0;
           const tick = async () => {
