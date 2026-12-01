@@ -26,6 +26,7 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
   const [batches, setBatches] = useState<StockBatch[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [lastMoveMap, setLastMoveMap] = useState<Record<string, StockMovement>>({});
+  const [unresolvedLossIds, setUnresolvedLossIds] = useState<Set<string>>(new Set());
   const [stockMap, setStockMap] = useState<Record<string, number>>({});
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterMode>('all');
@@ -72,13 +73,17 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
       db.stock_movements.toArray(),
     ]);
     const latestMoves: Record<string, StockMovement> = {};
+    const unresolvedLosses = new Set<string>();
     for (const m of allMovs) {
       const cur = latestMoves[m.product_id];
       if (!cur || m.created_at > cur.created_at) {
         latestMoves[m.product_id] = m;
       }
+      if (m.ref_type === 'kehilangan' && m.resolved === false) {
+        unresolvedLosses.add(m.product_id);
+      }
     }
-    setProducts(p); setBarcodes(b); setCategories(c); setUnits(u); setStockMap(s); setBatches(sb); setUsers(us); setProductUnits(pu); setLastMoveMap(latestMoves);
+    setProducts(p); setBarcodes(b); setCategories(c); setUnits(u); setStockMap(s); setBatches(sb); setUsers(us); setProductUnits(pu); setLastMoveMap(latestMoves); setUnresolvedLossIds(unresolvedLosses);
   };
 
   useEffect(() => { loadData(); }, []);
@@ -498,7 +503,7 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
                         >
                           {p.last_audit_status === 'sesuai'
                             ? 'Stok Sesuai'
-                            : `Hilang ${formatQty(p.last_audit_lost_qty ?? 0)} ${unitName}`}
+                            : `Hilang ${formatQty(p.last_audit_lost_qty ?? 0)} ${unitName}${unresolvedLossIds.has(p.id) ? ' (Belum dipotong)' : ''}`}
                         </span>
                       )}
                       <span>Update: <strong className="text-stone-600">{formatDateTimeFull(lastAuditAt)}</strong></span>
@@ -791,6 +796,9 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
                     placeholder="Keterangan kehilangan (opsional)..."
                     className="w-full min-h-[40px] px-3 rounded-xl bg-white border border-stone-200 text-xs"
                   />
+                  <div className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                    Laporan hilang dicatat terlebih dahulu tanpa langsung mengurangi stok. Pengurangan stok diproses di menu <strong>Catatan Kehilangan</strong>.
+                  </div>
                 </div>
               )}
 
@@ -816,9 +824,17 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
                   <div key={m.id} className="border border-stone-100 rounded-xl p-3 space-y-1">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-bold text-stone-800">{m.type.toUpperCase()}</span>
-                      <span className={`font-extrabold ${m.qty_base >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
-                        {m.qty_base > 0 ? '+' : ''}{formatQty(m.qty_base)}
-                      </span>
+                      {m.ref_type === 'kehilangan' && m.resolved === false ? (
+                        <span className="font-extrabold text-amber-700">
+                          -{formatQty(m.reported_qty ?? 0)} (Menunggu)
+                        </span>
+                      ) : m.ref_type === 'quick_audit' ? (
+                        <span className="font-extrabold text-emerald-700">Sesuai</span>
+                      ) : (
+                        <span className={`font-extrabold ${m.qty_base >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                          {m.qty_base > 0 ? '+' : ''}{formatQty(m.qty_base)}
+                        </span>
+                      )}
                     </div>
                     {m.reason && <div className="text-[11px] text-stone-600">{m.reason}</div>}
                     <div className="flex items-center justify-between text-[10px] text-stone-400 pt-1">

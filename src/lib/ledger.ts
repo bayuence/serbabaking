@@ -578,7 +578,11 @@ export async function updateReceiptItem(params: {
         expiry_date: params.newExpiryDate || undefined,
       });
 
-      const batch = await db.stock_batches.where('receipt_item_id').equals(item.id).first();
+      const batch = await db.stock_batches
+        .where('product_id')
+        .equals(item.product_id)
+        .filter((b) => b.receipt_item_id === item.id)
+        .first();
       if (batch) {
         await db.stock_batches.update(batch.id, {
           qty_remaining_base: Math.max(0, batch.qty_remaining_base + diffBase),
@@ -636,7 +640,11 @@ export async function deleteReceiptItem(params: {
       const item = await db.receipt_items.get(params.itemId);
       if (!item) return;
 
-      const batch = await db.stock_batches.where('receipt_item_id').equals(item.id).first();
+      const batch = await db.stock_batches
+        .where('product_id')
+        .equals(item.product_id)
+        .filter((b) => b.receipt_item_id === item.id)
+        .first();
       if (batch) {
         await db.stock_batches.update(batch.id, {
           qty_remaining_base: Math.max(0, batch.qty_remaining_base - item.qty_base),

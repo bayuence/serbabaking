@@ -54,12 +54,18 @@ export function RiwayatPage() {
       }
 
       const sign = m.qty_base > 0 ? '+' : '';
+      let qtyText = `${sign}${formatQty(m.qty_base)} ${unitName}`;
+      if (m.ref_type === 'kehilangan' && m.resolved === false) {
+        qtyText = `-${formatQty(m.reported_qty ?? 0)} ${unitName} (Menunggu)`;
+      } else if (m.ref_type === 'quick_audit') {
+        qtyText = 'Sesuai';
+      }
       return {
         id: `mov-${m.id}`,
         type: itemType,
         title: prod?.name ?? 'Produk',
         subtitle,
-        qtyText: `${sign}${formatQty(m.qty_base)} ${unitName}`,
+        qtyText,
         actorName: actor,
         timestamp: m.created_at,
         note: m.reason,

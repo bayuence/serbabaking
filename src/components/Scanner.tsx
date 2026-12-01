@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { BrowserMultiFormatReader } from '@zxing/browser';
+import { BarcodeDetector as WasmBarcodeDetector } from 'barcode-detector/ponyfill';
 import { Icon } from './Icon';
 
 interface ScannerProps {
@@ -21,6 +21,22 @@ declare global {
   }
 }
 
+const TARGET_FORMATS = [
+  'aztec',
+  'code_128',
+  'code_39',
+  'code_93',
+  'codabar',
+  'data_matrix',
+  'ean_13',
+  'ean_8',
+  'itf',
+  'pdf417',
+  'qr_code',
+  'upc_a',
+  'upc_e',
+] as const;
+
 export function Scanner({
   onScan,
   placeholder = 'Scan barcode atau ketik kode lalu Enter...',
@@ -29,8 +45,14 @@ export function Scanner({
   const [code, setCode] = useState('');
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState('');
+  const [torchSupported, setTorchSupported] = useState(false);
+  const [torchOn, setTorchOn] = useState(false);
+  const [zoomRange, setZoomRange] = useState<{ min: number; max: number } | null>(null);
+  const [zoomLevel, setZoomLevel] = useState(1);
+
   const inputRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const trackRef = useRef<MediaStreamTrack | null>(null);
   const lastScannedRef = useRef<{ code: string; time: number }>({ code: '', time: 0 });
   const stopCameraRef = useRef<(() => void) | null>(null);
 
@@ -54,10 +76,46 @@ export function Scanner({
     inputRef.current?.focus();
   };
 
+  const toggleTorch = async () => {
+    const track = trackRef.current;
+    if (!track) return;
+    const next = !torchOn;
+    try {
+      await track.applyConstraints({
+        advanced: [{ torch: next } as MediaTrackConstraintSet],
+      });
+      setTorchOn(next);
+    } catch {
+      // Abaikan jika perangkat menolak torch
+    }
+  };
+
+  const cycleZoom = async () => {
+    const track = trackRef.current;
+    if (!track || !zoomRange) return;
+    const candidates = [1, 1.5, 2].filter((z) => z >= zoomRange.min && z <= zoomRange.max);
+    if (candidates.length <= 1) return;
+    const idx = candidates.indexOf(zoomLevel);
+    const next = candidates[(idx + 1) % candidates.length];
+    try {
+      await track.applyConstraints({
+        advanced: [{ zoom: next } as MediaTrackConstraintSet],
+      });
+      setZoomLevel(next);
+    } catch {
+      // Abaikan jika perangkat menolak zoom
+    }
+  };
+
   useEffect(() => {
     if (!cameraActive) {
       stopCameraRef.current?.();
       stopCameraRef.current = null;
+      trackRef.current = null;
+      setTorchSupported(false);
+      setTorchOn(false);
+      setZoomRange(null);
+      setZoomLevel(1);
       return;
     }
 
@@ -71,72 +129,92 @@ export function Scanner({
         return;
       }
 
-      if (window.BarcodeDetector) {
-        try {
-          const stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { ideal: 'environment' } },
-            audio: false,
-          });
-          if (cancelled) {
-            stream.getTracks().forEach((t) => t.stop());
-            return;
-          }
-          const video = videoRef.current;
-          if (!video) return;
-          video.srcObject = stream;
-          await video.play();
-
-          const allFormats = window.BarcodeDetector.getSupportedFormats
-            ? await window.BarcodeDetector.getSupportedFormats()
-            : [
-                'aztec', 'code_128', 'code_39', 'code_93', 'codabar',
-                'data_matrix', 'ean_13', 'ean_8', 'itf', 'pdf417',
-                'qr_code', 'upc_a', 'upc_e',
-              ];
-          const detector = new window.BarcodeDetector({ formats: allFormats });
-
-          let rafId = 0;
-          const tick = async () => {
-            if (cancelled) return;
-            if (video.readyState >= 2) {
-              try {
-                const results = await detector.detect(video);
-                if (results.length > 0 && results[0].rawValue) {
-                  emitScan(results[0].rawValue);
-                }
-              } catch {
-                // Abaikan error frame tunggal
-              }
-            }
-            rafId = requestAnimationFrame(tick);
-          };
-          rafId = requestAnimationFrame(tick);
-
-          stopCameraRef.current = () => {
-            cancelAnimationFrame(rafId);
-            stream.getTracks().forEach((t) => t.stop());
-          };
-          return;
-        } catch {
-          // Lanjut ke fallback ZXing jika BarcodeDetector gagal
-        }
-      }
-
       try {
-        const reader = new BrowserMultiFormatReader();
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+          },
+          audio: false,
+        });
+
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+
         const video = videoRef.current;
-        if (!video) return;
-        const controls = await reader.decodeFromVideoDevice(
-          undefined,
-          video,
-          (result) => {
-            if (result && !cancelled) {
-              emitScan(result.getText());
+        if (!video) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+
+        video.srcObject = stream;
+        await video.play();
+
+        const track = stream.getVideoTracks()[0] ?? null;
+        trackRef.current = track;
+
+        if (track && typeof track.getCapabilities === 'function') {
+          const caps = track.getCapabilities() as MediaTrackCapabilities & {
+            torch?: boolean;
+            zoom?: { min: number; max: number };
+            focusMode?: string[];
+          };
+
+          if (caps.focusMode?.includes('continuous')) {
+            track
+              .applyConstraints({
+                advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet],
+              })
+              .catch(() => {});
+          }
+
+          if (caps.torch) {
+            setTorchSupported(true);
+          }
+
+          if (caps.zoom && caps.zoom.max > 1) {
+            setZoomRange({ min: caps.zoom.min, max: caps.zoom.max });
+            setZoomLevel(1);
+          }
+        }
+
+        let detector: BarcodeDetectorLike;
+        if (window.BarcodeDetector) {
+          const supported = window.BarcodeDetector.getSupportedFormats
+            ? await window.BarcodeDetector.getSupportedFormats()
+            : [...TARGET_FORMATS];
+          detector = new window.BarcodeDetector({ formats: supported });
+        } else {
+          detector = new WasmBarcodeDetector({ formats: [...TARGET_FORMATS] });
+        }
+
+        let rafId = 0;
+        let busy = false;
+        const tick = async () => {
+          if (cancelled) return;
+          if (!busy && video.readyState >= 2) {
+            busy = true;
+            try {
+              const results = await detector.detect(video);
+              if (results.length > 0 && results[0].rawValue) {
+                emitScan(results[0].rawValue);
+              }
+            } catch {
+              // Abaikan error frame tunggal
+            } finally {
+              busy = false;
             }
           }
-        );
+          rafId = requestAnimationFrame(tick);
+        };
+        rafId = requestAnimationFrame(tick);
+
         stopCameraRef.current = () => {
-          controls.stop();
+          cancelAnimationFrame(rafId);
+          stream.getTracks().forEach((t) => t.stop());
         };
       } catch {
         if (!cancelled) {
@@ -152,6 +230,7 @@ export function Scanner({
       cancelled = true;
       stopCameraRef.current?.();
       stopCameraRef.current = null;
+      trackRef.current = null;
     };
   }, [cameraActive]);
 
@@ -223,12 +302,41 @@ export function Scanner({
         <div className="relative rounded-xl overflow-hidden bg-stone-900 border border-stone-700">
           <video
             ref={videoRef}
-            className="w-full max-h-56 object-cover"
+            className="w-full max-h-60 object-cover"
             playsInline
             muted
           />
+
+          {/* Tombol Senter & Zoom di pojok kanan atas kamera */}
+          {(torchSupported || zoomRange) && (
+            <div className="absolute top-2 right-2 flex items-center gap-1.5">
+              {torchSupported && (
+                <button
+                  type="button"
+                  onClick={toggleTorch}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold shadow cursor-pointer transition ${
+                    torchOn
+                      ? 'bg-amber-400 text-stone-950'
+                      : 'bg-stone-950/75 text-white hover:bg-stone-900'
+                  }`}
+                >
+                  {torchOn ? 'Senter: ON' : 'Senter'}
+                </button>
+              )}
+              {zoomRange && (
+                <button
+                  type="button"
+                  onClick={cycleZoom}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-stone-950/75 text-white hover:bg-stone-900 shadow cursor-pointer"
+                >
+                  {zoomLevel}x
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="absolute inset-x-0 bottom-0 bg-stone-950/75 text-white text-xs px-3 py-1.5 flex items-center justify-between">
-            <span>Mode scan beruntun aktif — arahkan kamera ke barcode</span>
+            <span>Arahkan kamera ke barcode</span>
             <button
               type="button"
               onClick={() => setCameraActive(false)}

@@ -12,6 +12,7 @@
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
     "@zxing/browser": "^0.1.5",
+    "barcode-detector": "^3.2.5",
     "dexie": "^4.0.11",
     "jsbarcode": "^3.11.6",
     "preact": "^10.26.4"

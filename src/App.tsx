@@ -36,7 +36,7 @@ const OPERATIONAL_NAV: Array<{ id: NavTab; fullLabel: string; icon: IconName }> 
 ];
 
 const ADMIN_NAV: Array<{ id: NavTab; fullLabel: string; icon: IconName }> = [
-  { id: 'admin-barang', fullLabel: 'Kelola Barang (CRUD)', icon: 'package' },
+  { id: 'admin-barang', fullLabel: 'Kelola Barang Gudang', icon: 'package' },
   { id: 'admin-masuk', fullLabel: 'Edit Barang Masuk', icon: 'inbox' },
   { id: 'admin-kasir', fullLabel: 'Kelola Riwayat Kasir', icon: 'cashier' },
   { id: 'audit', fullLabel: 'Audit Stok (Opname)', icon: 'check' },
@@ -52,7 +52,7 @@ const PAGE_TITLES: Record<NavTab, string> = {
   barang: 'Barang & Stok',
   kehilangan: 'Catatan Kehilangan',
   riwayat: 'Riwayat Aktivitas',
-  'admin-barang': 'Kelola Barang (CRUD)',
+  'admin-barang': 'Kelola Barang Gudang',
   'admin-masuk': 'Edit Barang Masuk',
   'admin-kasir': 'Kelola Riwayat Kasir',
   audit: 'Audit Stok',
