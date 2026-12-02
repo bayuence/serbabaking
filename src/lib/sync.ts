@@ -308,11 +308,11 @@ export async function pushCategoriesAndUnits(): Promise<void> {
   const supabase = getSupabase();
   const [cats, uns] = await Promise.all([db.categories.toArray(), db.units.toArray()]);
   if (cats.length > 0) {
-    const { error } = await supabase.from('categories').upsert(cats, { onConflict: 'id' });
+    const { error } = await supabase.from('categories').upsert(cats, { onConflict: 'name', ignoreDuplicates: true });
     if (error) console.error('[sync] pushCategories error:', error.message);
   }
   if (uns.length > 0) {
-    const { error } = await supabase.from('units').upsert(uns, { onConflict: 'id' });
+    const { error } = await supabase.from('units').upsert(uns, { onConflict: 'name', ignoreDuplicates: true });
     if (error) console.error('[sync] pushUnits error:', error.message);
   }
 }
