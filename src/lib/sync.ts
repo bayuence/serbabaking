@@ -143,7 +143,10 @@ export async function pullCategories(): Promise<void> {
     .select('id, name')
     .order('name');
   if (error || !data) return;
-  await db.categories.bulkPut(data as Category[]);
+  await db.transaction('rw', db.categories, async () => {
+    await db.categories.clear();
+    if (data.length > 0) await db.categories.bulkPut(data as Category[]);
+  });
 }
 
 export async function pullUnits(): Promise<void> {
@@ -153,7 +156,10 @@ export async function pullUnits(): Promise<void> {
     .select('id, name')
     .order('name');
   if (error || !data) return;
-  await db.units.bulkPut(data as Unit[]);
+  await db.transaction('rw', db.units, async () => {
+    await db.units.clear();
+    if (data.length > 0) await db.units.bulkPut(data as Unit[]);
+  });
 }
 
 export async function pullProducts(): Promise<void> {
@@ -175,9 +181,12 @@ export async function pullProducts(): Promise<void> {
     .select('*');
 
   await db.transaction('rw', [db.products, db.product_barcodes, db.product_units], async () => {
-    await db.products.bulkPut(products as Product[]);
-    if (barcodes) await db.product_barcodes.bulkPut(barcodes as ProductBarcode[]);
-    if (punits) await db.product_units.bulkPut(punits);
+    await db.products.clear();
+    await db.product_barcodes.clear();
+    await db.product_units.clear();
+    if (products.length > 0) await db.products.bulkPut(products as Product[]);
+    if (barcodes && barcodes.length > 0) await db.product_barcodes.bulkPut(barcodes as ProductBarcode[]);
+    if (punits && punits.length > 0) await db.product_units.bulkPut(punits);
   });
 }
 
@@ -202,7 +211,10 @@ export async function pullStockBatches(): Promise<void> {
     .select('*')
     .gt('qty_remaining_base', 0);
   if (error || !data) return;
-  await db.stock_batches.bulkPut(data as StockBatch[]);
+  await db.transaction('rw', db.stock_batches, async () => {
+    await db.stock_batches.clear();
+    if (data.length > 0) await db.stock_batches.bulkPut(data as StockBatch[]);
+  });
 }
 
 export async function pullSales(limitDays = 90): Promise<void> {
@@ -224,8 +236,10 @@ export async function pullSales(limitDays = 90): Promise<void> {
     .in('sale_id', saleIds);
 
   await db.transaction('rw', [db.sales, db.sale_items], async () => {
-    await db.sales.bulkPut(sales as Sale[]);
-    if (items) await db.sale_items.bulkPut(items as SaleItem[]);
+    await db.sales.clear();
+    await db.sale_items.clear();
+    if (sales.length > 0) await db.sales.bulkPut(sales as Sale[]);
+    if (items && items.length > 0) await db.sale_items.bulkPut(items as SaleItem[]);
   });
 }
 
@@ -248,8 +262,10 @@ export async function pullReceipts(limitDays = 90): Promise<void> {
     .in('receipt_id', rIds);
 
   await db.transaction('rw', [db.receipts, db.receipt_items], async () => {
-    await db.receipts.bulkPut(receipts as Receipt[]);
-    if (items) await db.receipt_items.bulkPut(items as ReceiptItem[]);
+    await db.receipts.clear();
+    await db.receipt_items.clear();
+    if (receipts.length > 0) await db.receipts.bulkPut(receipts as Receipt[]);
+    if (items && items.length > 0) await db.receipt_items.bulkPut(items as ReceiptItem[]);
   });
 }
 
@@ -293,15 +309,18 @@ export async function pullStockMovements(limitDays = 90): Promise<void> {
     .gte('created_at', since)
     .order('created_at', { ascending: false });
 
-  if (error) {
-    console.warn('[sync] pullStockMovements:', error.message);
+  if (error || !data) {
+    if (error) console.warn('[sync] pullStockMovements:', error.message);
     return;
   }
-  if (data && data.length > 0) {
-    await db.stock_movements.bulkPut(
-      data.map((m: any) => ({ ...m, synced: true }))
-    );
-  }
+  await db.transaction('rw', db.stock_movements, async () => {
+    await db.stock_movements.clear();
+    if (data.length > 0) {
+      await db.stock_movements.bulkPut(
+        data.map((m: any) => ({ ...m, synced: true }))
+      );
+    }
+  });
 }
 
 export async function pushCategoriesAndUnits(): Promise<void> {
@@ -394,6 +413,14 @@ export async function fullSync(): Promise<{ pulled: string[]; pushed: number }> 
   let pushed = 0;
 
   try {
+    await pushCategoriesAndUnits();
+    const pr = await pushAllProducts();
+    const sb = await pushStockBatches();
+    const mv = await pushStockMovements();
+    const sl = await pushSales();
+    const rc = await pushReceipts();
+    pushed = pr + sb + mv + sl + rc;
+
     await pullCategories(); pulled.push('categories');
     await pullUnits();      pulled.push('units');
     await pullProducts();   pulled.push('products');
@@ -404,13 +431,6 @@ export async function fullSync(): Promise<{ pulled: string[]; pushed: number }> 
     await pullSales();      pulled.push('sales');
     await pullReceipts();   pulled.push('receipts');
 
-    await pushCategoriesAndUnits();
-    const pr = await pushAllProducts();
-    const sb = await pushStockBatches();
-    const mv = await pushStockMovements();
-    const sl = await pushSales();
-    const rc = await pushReceipts();
-    pushed = pr + sb + mv + sl + rc;
     window.dispatchEvent(new CustomEvent('serbabaking:synced'));
   } catch (err) {
     console.warn('[sync] fullSync error:', err);
