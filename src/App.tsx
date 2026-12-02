@@ -63,7 +63,14 @@ const PAGE_TITLES: Record<NavTab, string> = {
 export function App() {
   const [ready, setReady] = useState(false);
   const [session, setSession] = useState<UserSession | null>(null);
-  const [tab, setTab] = useState<NavTab>('dashboard');
+  const [tab, setTabState] = useState<NavTab>(() => {
+    const saved = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('serbabaking_active_tab') : null;
+    return (saved && saved in PAGE_TITLES ? saved : 'dashboard') as NavTab;
+  });
+  const setTab = (next: NavTab) => {
+    setTabState(next);
+    if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('serbabaking_active_tab', next);
+  };
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [online, setOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
 

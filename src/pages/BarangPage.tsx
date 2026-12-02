@@ -86,7 +86,12 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
     setProducts(p); setBarcodes(b); setCategories(c); setUnits(u); setStockMap(s); setBatches(sb); setUsers(us); setProductUnits(pu); setLastMoveMap(latestMoves); setUnresolvedLossIds(unresolvedLosses);
   };
 
-  useEffect(() => { loadData(); }, []);
+  useEffect(() => {
+    loadData();
+    const onSynced = () => { loadData(); };
+    window.addEventListener('serbabaking:synced', onSynced);
+    return () => window.removeEventListener('serbabaking:synced', onSynced);
+  }, []);
 
   const unitMap = new Map(units.map((u) => [u.id, u]));
   const catMap = new Map(categories.map((c) => [c.id, c]));

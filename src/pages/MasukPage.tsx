@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { db } from '../lib/db';
 import { recordReceipt } from '../lib/ledger';
+import { fullSync } from '../lib/sync';
 import {
   formatDate,
   formatDateTimeFull,
@@ -116,6 +117,9 @@ export function MasukPage({ user }: MasukPageProps) {
 
   useEffect(() => {
     loadData();
+    const onSynced = () => { loadData(); };
+    window.addEventListener('serbabaking:synced', onSynced);
+    return () => window.removeEventListener('serbabaking:synced', onSynced);
   }, []);
 
   // Feedback otomatis hilang setelah 3 detik
@@ -156,6 +160,9 @@ export function MasukPage({ user }: MasukPageProps) {
       });
 
       await loadData();
+      if (navigator.onLine) {
+        fullSync().catch(() => {});
+      }
       playBeep('success');
       setFeedback({
         type: 'success',

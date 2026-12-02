@@ -284,6 +284,63 @@ export async function pushProduct(productId: string): Promise<boolean> {
   return true;
 }
 
+export async function pullStockMovements(limitDays = 90): Promise<void> {
+  const supabase = getSupabase();
+  const since = new Date(Date.now() - limitDays * 86_400_000).toISOString();
+  const { data, error } = await supabase
+    .from('stock_movements')
+    .select('*')
+    .gte('created_at', since)
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    console.warn('[sync] pullStockMovements:', error.message);
+    return;
+  }
+  if (data && data.length > 0) {
+    await db.stock_movements.bulkPut(
+      data.map((m: any) => ({ ...m, synced: true }))
+    );
+  }
+}
+
+export async function pushAllProducts(): Promise<number> {
+  const supabase = getSupabase();
+  const [prods, bcs, pus] = await Promise.all([
+    db.products.toArray(),
+    db.product_barcodes.toArray(),
+    db.product_units.toArray(),
+  ]);
+  if (prods.length === 0) return 0;
+
+  const { error: pErr } = await supabase.from('products').upsert(prods, { onConflict: 'id' });
+  if (pErr) {
+    console.error('[sync] pushAllProducts error:', pErr.message);
+    return 0;
+  }
+  if (bcs.length > 0) {
+    const { error: bErr } = await supabase.from('product_barcodes').upsert(bcs, { onConflict: 'id' });
+    if (bErr) console.error('[sync] pushProductBarcodes error:', bErr.message);
+  }
+  if (pus.length > 0) {
+    const { error: uErr } = await supabase.from('product_units').upsert(pus, { onConflict: 'id' });
+    if (uErr) console.error('[sync] pushProductUnits error:', uErr.message);
+  }
+  return prods.length;
+}
+
+export async function pushStockBatches(): Promise<number> {
+  const batches = await db.stock_batches.toArray();
+  if (batches.length === 0) return 0;
+  const supabase = getSupabase();
+  const { error } = await supabase.from('stock_batches').upsert(batches, { onConflict: 'id' });
+  if (error) {
+    console.error('[sync] pushStockBatches error:', error.message);
+    return 0;
+  }
+  return batches.length;
+}
+
 // ─────────────────────────────────────────────────────────────
 // FULL SYNC: pull semua master + push semua pending
 // Dipanggil saat app pertama buka (online) atau saat koneksi pulih
@@ -300,13 +357,17 @@ export async function fullSync(): Promise<{ pulled: string[]; pushed: number }> 
     await pullSuppliers();  pulled.push('suppliers');
     await pullCustomers();  pulled.push('customers');
     await pullStockBatches(); pulled.push('stock_batches');
+    await pullStockMovements(); pulled.push('stock_movements');
     await pullSales();      pulled.push('sales');
     await pullReceipts();   pulled.push('receipts');
 
+    const pr = await pushAllProducts();
+    const sb = await pushStockBatches();
     const mv = await pushStockMovements();
     const sl = await pushSales();
     const rc = await pushReceipts();
-    pushed = mv + sl + rc;
+    pushed = pr + sb + mv + sl + rc;
+    window.dispatchEvent(new CustomEvent('serbabaking:synced'));
   } catch (err) {
     console.warn('[sync] fullSync error:', err);
   }

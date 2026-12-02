@@ -89,7 +89,6 @@ interface ScanGateProps {
 
 export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGateProps) {
   const [products, setProducts] = useState<Product[]>([]);
-  const [barcodes, setBarcodes] = useState<ProductBarcode[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [units, setUnits] = useState<Unit[]>([]);
 
@@ -133,11 +132,10 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
   useEffect(() => {
     Promise.all([
       db.products.filter((x) => x.active).toArray(),
-      db.product_barcodes.toArray(),
       db.categories.toArray(),
       db.units.toArray(),
-    ]).then(([p, b, c, u]) => {
-      setProducts(p); setBarcodes(b); setCategories(c); setUnits(u);
+    ]).then(([p, c, u]) => {
+      setProducts(p); setCategories(c); setUnits(u);
       setNewCatId(c[0]?.id ?? '');
     });
   }, []);
@@ -163,15 +161,27 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
 
   // ── Saat barcode di-scan ──────────────────────────────────────────────────
 
-  const handleScan = async (code: string) => {
+  const handleScan = async (rawCode: string) => {
+    const code = rawCode.trim();
+    if (!code) return;
     setScannedCode(code);
 
-    // Cari barcode di database
-    const bc = barcodes.find((b) => b.barcode === code);
-    if (bc) {
+    // Cari barcode langsung di Dexie agar selalu sinkron (termasuk barcode satuan/dus yang baru disimpan)
+    const matchedBarcodes = await db.product_barcodes.where('barcode').equals(code).toArray();
+    let bc: ProductBarcode | undefined;
+    let prod: Product | null = null;
+    for (const candidate of matchedBarcodes) {
+      const p = await db.products.get(candidate.product_id);
+      if (p && p.active) {
+        bc = candidate;
+        prod = p;
+        break;
+      }
+    }
+
+    if (bc && prod) {
       // DIKENAL
-      const prod = products.find((p) => p.id === bc.product_id) ?? null;
-      const unit = unitMap.get(bc.unit_id) ?? null;
+      const unit = unitMap.get(bc.unit_id) ?? (await db.units.get(bc.unit_id)) ?? null;
 
       // Cari faktor konversi
       const pUnit = await db.product_units
@@ -340,7 +350,6 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
     }
 
     setProducts((prev) => [...prev, product]);
-    setBarcodes((prev) => [...prev, ...newBarcodesToAdd]);
 
     onConfirm({
       product,
@@ -384,8 +393,6 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
         factor_to_base: factor,
       });
     }
-    setBarcodes((prev) => [...prev, barcode]);
-
     onConfirm({
       product: mergeTarget,
       barcode: scannedCode,
@@ -410,10 +417,23 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
   // ── STEP: scan ─────────────────────────────────────────────────────────────
   if (step === 'scan') {
     return (
-      <Scanner
-        onScan={handleScan}
-        placeholder="Arahkan kamera atau gunakan scanner barcode"
-      />
+      <div class="space-y-2.5">
+        <Scanner
+          onScan={handleScan}
+          placeholder="Arahkan kamera atau gunakan scanner barcode"
+        />
+        <button
+          type="button"
+          onClick={() => {
+            const autoCode = `SBM${Date.now().toString().slice(-8)}`;
+            handleScan(autoCode);
+          }}
+          class="w-full min-h-[42px] px-3 rounded-xl border border-dashed border-amber-400 bg-amber-50/70 hover:bg-amber-100/70 text-amber-900 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition"
+        >
+          <Icon name="barcode" className="w-4 h-4" />
+          <span>Barang Tanpa Barcode / QR? Buat Kode Otomatis</span>
+        </button>
+      </div>
     );
   }
 
@@ -587,8 +607,38 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
             <span class="text-[10px] font-bold uppercase tracking-widest bg-amber-200 text-amber-800 px-2 py-0.5 rounded-full">Barcode Baru</span>
             <span class="text-[10px] text-amber-700 font-mono">{scannedCode}</span>
           </div>
-          <p class="text-xs text-amber-800 font-medium">Lengkapi data produk baru untuk mendaftarkannya.</p>
+          <p class="text-xs text-amber-800 font-medium">Lengkapi data produk baru, atau hubungkan ke barang gudang yang sudah ada.</p>
         </div>
+
+        {/* Hubungkan langsung ke barang gudang yang sudah ada (misal barcode satuan dari produk dus) */}
+        {products.length > 0 && (
+          <div class="rounded-2xl border border-stone-200 bg-stone-50 p-3 space-y-1.5">
+            <label class="block text-[11px] font-bold text-stone-700">
+              Sudah ada di Gudang? Hubungkan Barcode Ini ke Barang:
+            </label>
+            <select
+              class={inputCls}
+              value=""
+              onChange={(e) => {
+                const pid = (e.target as HTMLSelectElement).value;
+                const target = products.find((p) => p.id === pid);
+                if (!target) return;
+                setMergeTarget(target);
+                setNewPackagingKey('eceran');
+                setNewFactor('1');
+                setNewQty('1');
+                setStep('confirm-merge');
+              }}
+            >
+              <option value="">— Pilih barang gudang (jika kemasan lain) —</option>
+              {products.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({unitMap.get(p.base_unit_id)?.name ?? 'pcs'})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         {/* 1. Merek / Nama Barang (opsi pertama) */}
         <div>

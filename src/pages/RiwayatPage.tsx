@@ -95,6 +95,9 @@ export function RiwayatPage() {
 
   useEffect(() => {
     loadData();
+    const onSynced = () => { loadData(); };
+    window.addEventListener('serbabaking:synced', onSynced);
+    return () => window.removeEventListener('serbabaking:synced', onSynced);
   }, []);
 
   const q = search.trim().toLowerCase();
