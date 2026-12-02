@@ -313,17 +313,47 @@ export async function pushAllProducts(): Promise<number> {
   ]);
   if (prods.length === 0) return 0;
 
-  const { error: pErr } = await supabase.from('products').upsert(prods, { onConflict: 'id' });
+  const cleanProds = prods.map((p) => ({
+    id: p.id,
+    sku: p.sku,
+    name: p.name,
+    category_id: p.category_id,
+    brand: p.brand,
+    base_unit_id: p.base_unit_id,
+    buy_price_last: p.buy_price_last,
+    sell_price: p.sell_price,
+    wholesale_price: p.wholesale_price,
+    min_stock: p.min_stock,
+    track_expiry: p.track_expiry,
+    active: p.active,
+    photo_url: p.photo_url,
+    created_at: p.created_at,
+  }));
+
+  const { error: pErr } = await supabase.from('products').upsert(cleanProds, { onConflict: 'id' });
   if (pErr) {
     console.error('[sync] pushAllProducts error:', pErr.message);
     return 0;
   }
   if (bcs.length > 0) {
-    const { error: bErr } = await supabase.from('product_barcodes').upsert(bcs, { onConflict: 'id' });
+    const cleanBcs = bcs.map((b) => ({
+      id: b.id,
+      product_id: b.product_id,
+      barcode: b.barcode,
+      unit_id: b.unit_id,
+      qty_per_scan: b.qty_per_scan,
+    }));
+    const { error: bErr } = await supabase.from('product_barcodes').upsert(cleanBcs, { onConflict: 'id' });
     if (bErr) console.error('[sync] pushProductBarcodes error:', bErr.message);
   }
   if (pus.length > 0) {
-    const { error: uErr } = await supabase.from('product_units').upsert(pus, { onConflict: 'id' });
+    const cleanPus = pus.map((u) => ({
+      id: u.id,
+      product_id: u.product_id,
+      unit_id: u.unit_id,
+      factor_to_base: u.factor_to_base,
+    }));
+    const { error: uErr } = await supabase.from('product_units').upsert(cleanPus, { onConflict: 'id' });
     if (uErr) console.error('[sync] pushProductUnits error:', uErr.message);
   }
   return prods.length;

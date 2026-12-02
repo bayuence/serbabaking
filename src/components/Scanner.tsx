@@ -37,6 +37,32 @@ const TARGET_FORMATS = [
   'upc_e',
 ] as const;
 
+let sharedAudioCtx: AudioContext | null = null;
+
+function playScanBeep() {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!sharedAudioCtx) sharedAudioCtx = new AudioCtx();
+    if (sharedAudioCtx.state === 'suspended') {
+      sharedAudioCtx.resume().catch(() => {});
+    }
+    const now = sharedAudioCtx.currentTime;
+    const osc = sharedAudioCtx.createOscillator();
+    const gain = sharedAudioCtx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(2400, now);
+    gain.gain.setValueAtTime(1.0, now);
+    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.11);
+    osc.connect(gain);
+    gain.connect(sharedAudioCtx.destination);
+    osc.start(now);
+    osc.stop(now + 0.12);
+  } catch {
+    // Abaikan jika audio diblokir browser
+  }
+}
+
 export function Scanner({
   onScan,
   placeholder = 'Scan barcode atau ketik kode lalu Enter...',
@@ -64,6 +90,7 @@ export function Scanner({
       return;
     }
     lastScannedRef.current = { code: cleaned, time: now };
+    playScanBeep();
     onScan(cleaned);
   };
 
