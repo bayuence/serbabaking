@@ -304,6 +304,19 @@ export async function pullStockMovements(limitDays = 90): Promise<void> {
   }
 }
 
+export async function pushCategoriesAndUnits(): Promise<void> {
+  const supabase = getSupabase();
+  const [cats, uns] = await Promise.all([db.categories.toArray(), db.units.toArray()]);
+  if (cats.length > 0) {
+    const { error } = await supabase.from('categories').upsert(cats, { onConflict: 'id' });
+    if (error) console.error('[sync] pushCategories error:', error.message);
+  }
+  if (uns.length > 0) {
+    const { error } = await supabase.from('units').upsert(uns, { onConflict: 'id' });
+    if (error) console.error('[sync] pushUnits error:', error.message);
+  }
+}
+
 export async function pushAllProducts(): Promise<number> {
   const supabase = getSupabase();
   const [prods, bcs, pus] = await Promise.all([
@@ -391,6 +404,7 @@ export async function fullSync(): Promise<{ pulled: string[]; pushed: number }> 
     await pullSales();      pulled.push('sales');
     await pullReceipts();   pulled.push('receipts');
 
+    await pushCategoriesAndUnits();
     const pr = await pushAllProducts();
     const sb = await pushStockBatches();
     const mv = await pushStockMovements();
