@@ -685,9 +685,15 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
         {/* 2. Kategori */}
         <div>
           <label class={labelCls}>Kategori</label>
-          <select class={inputCls} value={newCatId} onChange={(e) => setNewCatId((e.target as HTMLSelectElement).value)}>
-            {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
+          {categories.length === 0 ? (
+            <div class="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs font-semibold text-amber-800">
+              Belum ada kategori. Silakan atur kategori terlebih dahulu di menu <strong>Kelola Kategori &amp; Satuan</strong>.
+            </div>
+          ) : (
+            <select class={inputCls} value={newCatId} onChange={(e) => setNewCatId((e.target as HTMLSelectElement).value)}>
+              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          )}
         </div>
 
         {/* 3. Kemasan barcode ini (Dus/Karton, Pack, Karung, atau Eceran) */}
