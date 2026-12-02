@@ -102,12 +102,14 @@ export function App() {
     if (!ready || !online) return;
     fullSync().catch(() => {});
 
-    // Aktifkan websocket realtime listener
-    const unsubscribe = subscribeRealtime();
+    // Aktifkan websocket realtime listener -> langsung refresh UI saat ada perubahan
+    const unsubscribe = subscribeRealtime(() => {
+      window.dispatchEvent(new CustomEvent('serbabaking:synced'));
+    });
 
     const timer = window.setInterval(() => {
       if (navigator.onLine) fullSync().catch(() => {});
-    }, 15000);
+    }, 5000);
 
     const onVisible = () => {
       if (document.visibilityState === 'visible' && navigator.onLine) {
