@@ -152,7 +152,7 @@ export function App() {
   return (
     <div className="min-h-[100dvh] max-w-[440px] mx-auto bg-[#F4F5F7] sm:shadow-2xl sm:border-x sm:border-stone-200/80 relative flex flex-col">
       {/* Modern Mobile Top App Bar */}
-      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-stone-100 px-4 h-14 flex items-center justify-between gap-2 no-print">
+      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-stone-100 px-4 pt-[env(safe-area-inset-top)] min-h-[calc(3.5rem+env(safe-area-inset-top))] flex items-center justify-between gap-2 no-print">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
