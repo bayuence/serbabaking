@@ -141,10 +141,11 @@ export function MasukPage({ user }: MasukPageProps) {
           ? result.buyPricePack ?? result.buyPrice * result.factorToBase
           : result.buyPrice;
 
+      const locTag = result.location === 'display' ? '[Display]' : '[Gudang]';
       await recordReceipt({
-        supplierId: undefined,
+        supplierId: result.supplierId,
         invoiceNo,
-        note: result.isNew ? 'Produk baru & stok awal' : 'Barang masuk',
+        note: `${locTag} ${result.isNew ? 'Produk baru & stok awal' : 'Barang masuk'}`,
         userId: user.id,
         items: [
           {
