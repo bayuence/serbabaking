@@ -421,6 +421,12 @@ export async function fullSync(): Promise<{ pulled: string[]; pushed: number }> 
     const rc = await pushReceipts();
     pushed = pr + sb + mv + sl + rc;
 
+    if (pushed > 0) {
+      fetch('https://script.google.com/macros/s/AKfycbxjwyIUNzGZ7larexwguh9mUpFqsLdSVa5CDs_Rihz9frPyulCT3uTjFRIkOiGNva9h/exec', {
+        mode: 'no-cors',
+      }).catch(() => {});
+    }
+
     await pullCategories(); pulled.push('categories');
     await pullUnits();      pulled.push('units');
     await pullProducts();   pulled.push('products');
