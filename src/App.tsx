@@ -18,6 +18,7 @@ import { KehilanganPage } from './pages/KehilanganPage';
 import { MasterBarangPage } from './pages/gudang/MasterBarangPage';
 import { LogMutasiPage } from './pages/gudang/LogMutasiPage';
 import { StokGudangPage } from './pages/gudang/StokGudangPage';
+import { SupplierPage } from './pages/gudang/SupplierPage';
 import { Icon, type IconName } from './components/Icon';
 
 const FOOTER_NAV: Array<{ id: NavTab; label: string; icon: IconName }> = [
@@ -42,6 +43,7 @@ const GUDANG_SUBMENU: Array<{ id: NavTab; fullLabel: string }> = [
   { id: 'gudang-master', fullLabel: 'Master Barang' },
   { id: 'gudang-mutasi', fullLabel: 'Log Mutasi' },
   { id: 'gudang-stok', fullLabel: 'Stok Gudang & Display' },
+  { id: 'gudang-supplier', fullLabel: 'Supplier' },
 ];
 
 const ADMIN_NAV: Array<{ id: NavTab; fullLabel: string; icon: IconName }> = [
@@ -64,6 +66,7 @@ const PAGE_TITLES: Record<NavTab, string> = {
   'gudang-master': 'Master Barang',
   'gudang-mutasi': 'Log Mutasi',
   'gudang-stok': 'Stok Gudang & Display',
+  'gudang-supplier': 'Supplier',
   'admin-masuk': 'Edit Barang Masuk',
   'admin-kasir': 'Kelola Riwayat Kasir',
   audit: 'Audit Stok',
@@ -242,6 +245,7 @@ export function App() {
         {tab === 'gudang-master' && owner && <MasterBarangPage user={user} />}
         {tab === 'gudang-mutasi' && owner && <LogMutasiPage />}
         {tab === 'gudang-stok' && owner && <StokGudangPage />}
+        {tab === 'gudang-supplier' && owner && <SupplierPage user={user} />}
         {tab === 'admin-masuk' && owner && <KelolaMasukPage user={user} />}
         {tab === 'admin-kasir' && owner && <RiwayatKasirPage user={user} adminMode />}
         {tab === 'audit' && owner && <OpnamePage user={user} />}

@@ -18,6 +18,7 @@ export type NavTab =
   | 'gudang-master'
   | 'gudang-mutasi'
   | 'gudang-stok'
+  | 'gudang-supplier'
   | 'admin-masuk'
   | 'admin-kasir'
   | 'audit'
