@@ -15,6 +15,9 @@ import { MasterDataPage } from './pages/MasterDataPage';
 import { RiwayatKasirPage } from './pages/RiwayatKasirPage';
 import { KelolaMasukPage } from './pages/KelolaMasukPage';
 import { KehilanganPage } from './pages/KehilanganPage';
+import { MasterBarangPage } from './pages/gudang/MasterBarangPage';
+import { LogMutasiPage } from './pages/gudang/LogMutasiPage';
+import { StokGudangPage } from './pages/gudang/StokGudangPage';
 import { Icon, type IconName } from './components/Icon';
 
 const FOOTER_NAV: Array<{ id: NavTab; label: string; icon: IconName }> = [
@@ -35,8 +38,13 @@ const OPERATIONAL_NAV: Array<{ id: NavTab; fullLabel: string; icon: IconName }> 
   { id: 'riwayat', fullLabel: 'Riwayat Aktivitas', icon: 'layers' },
 ];
 
+const GUDANG_SUBMENU: Array<{ id: NavTab; fullLabel: string }> = [
+  { id: 'gudang-master', fullLabel: 'Master Barang' },
+  { id: 'gudang-mutasi', fullLabel: 'Log Mutasi' },
+  { id: 'gudang-stok', fullLabel: 'Stok Gudang & Display' },
+];
+
 const ADMIN_NAV: Array<{ id: NavTab; fullLabel: string; icon: IconName }> = [
-  { id: 'admin-barang', fullLabel: 'Kelola Barang Gudang', icon: 'package' },
   { id: 'admin-masuk', fullLabel: 'Edit Barang Masuk', icon: 'inbox' },
   { id: 'admin-kasir', fullLabel: 'Kelola Riwayat Kasir', icon: 'cashier' },
   { id: 'audit', fullLabel: 'Audit Stok (Opname)', icon: 'check' },
@@ -52,7 +60,10 @@ const PAGE_TITLES: Record<NavTab, string> = {
   barang: 'Barang & Stok',
   kehilangan: 'Catatan Kehilangan',
   riwayat: 'Riwayat Aktivitas',
-  'admin-barang': 'Kelola Barang Gudang',
+  'admin-barang': 'Master Barang',
+  'gudang-master': 'Master Barang',
+  'gudang-mutasi': 'Log Mutasi',
+  'gudang-stok': 'Stok Gudang & Display',
   'admin-masuk': 'Edit Barang Masuk',
   'admin-kasir': 'Kelola Riwayat Kasir',
   audit: 'Audit Stok',
@@ -227,7 +238,10 @@ export function App() {
         {tab === 'barang' && <BarangPage user={user} />}
         {tab === 'kehilangan' && <KehilanganPage user={user} />}
         {tab === 'riwayat' && <RiwayatPage />}
-        {tab === 'admin-barang' && owner && <BarangPage user={user} adminMode />}
+        {tab === 'admin-barang' && owner && <MasterBarangPage user={user} />}
+        {tab === 'gudang-master' && owner && <MasterBarangPage user={user} />}
+        {tab === 'gudang-mutasi' && owner && <LogMutasiPage />}
+        {tab === 'gudang-stok' && owner && <StokGudangPage />}
         {tab === 'admin-masuk' && owner && <KelolaMasukPage user={user} />}
         {tab === 'admin-kasir' && owner && <RiwayatKasirPage user={user} adminMode />}
         {tab === 'audit' && owner && <OpnamePage user={user} />}
@@ -295,6 +309,32 @@ export function App() {
                     <div className="px-2 text-[11px] font-bold text-amber-700 uppercase tracking-wider">
                       Menu Admin
                     </div>
+
+                    {/* Main Menu: Gudang + 3 Submenu sesuai Sheet */}
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-3 px-3 py-2 text-sm font-bold text-stone-800">
+                        <Icon name="package" className="w-5 h-5 shrink-0 text-amber-700" />
+                        <span>Gudang</span>
+                      </div>
+                      <div className="pl-7 space-y-0.5">
+                        {GUDANG_SUBMENU.map((sub) => {
+                          const active = tab === sub.id || (sub.id === 'gudang-master' && tab === 'admin-barang');
+                          return (
+                            <button
+                              key={sub.id}
+                              type="button"
+                              onClick={() => selectTab(sub.id)}
+                              className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer transition ${
+                                active ? 'bg-amber-50 text-amber-800' : 'text-stone-600 hover:bg-stone-50'
+                              }`}
+                            >
+                              {sub.fullLabel}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
                     {ADMIN_NAV.map((item) => {
                       const active = tab === item.id;
                       return (
