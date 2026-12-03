@@ -181,6 +181,7 @@ export function MasukPage({ user }: MasukPageProps) {
 
   const q = search.trim().toLowerCase();
   const filteredRows = historyRows.filter((r) => {
+    if (!r.product || !r.product.active) return false;
     if (!q) return true;
     const prodName = r.product?.name.toLowerCase() ?? '';
     const inv = r.receipt.invoice_no.toLowerCase();
