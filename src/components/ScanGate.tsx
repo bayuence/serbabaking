@@ -267,8 +267,8 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
 
   // ── Daftarkan produk baru + konfirmasi ────────────────────────────────────
 
-  const handleSaveNewProduct = async () => {
-    if (!newName.trim()) return;
+  const handleSaveNewProduct = async (skipPriceCheck = false) => {
+    if (!newName.trim() || !newCatId) return;
 
     const packOpt = PACKAGING_OPTIONS.find((p) => p.key === newPackagingKey)!;
     const factor = packOpt.needsConversion ? (parseFloat(newFactor) || 1) : 1;
@@ -290,8 +290,8 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
     // HPP eceran diinput manual, atau jika kosong dihitung dari HPP dus / isi
     const buyPricePerUnit = parseRibuan(newBuyPriceUnit) || (factor > 0 ? Math.round(buyPricePerPack / factor) : buyPricePerPack);
 
-    // Aturan harga: tidak boleh menjual di bawah harga beli
-    if (packOpt.needsConversion && buyPricePerPack > 0 && sellPricePerPack > 0 && sellPricePerPack < buyPricePerPack) {
+    // Aturan harga: tidak boleh menjual di bawah harga beli (kecuali Atur Nanti)
+    if (!skipPriceCheck && packOpt.needsConversion && buyPricePerPack > 0 && sellPricePerPack > 0 && sellPricePerPack < buyPricePerPack) {
       return;
     }
     if (buyPricePerUnit > 0 && sellPricePerUnit > 0 && sellPricePerUnit < buyPricePerUnit) {
@@ -938,15 +938,24 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
           </div>
         </div>
 
-        <div class="flex gap-3">
-          <button class={btnSecondary} onClick={() => setStep('scan')}>Batal</button>
+        <div class="flex gap-2">
+          <button type="button" class={btnSecondary} onClick={() => setStep('scan')}>Batal</button>
           <button
+            type="button"
+            class="h-[52px] px-3.5 rounded-2xl border border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold text-xs transition active:scale-[0.98] whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            disabled={!newName.trim() || !newCatId || (suppliers.length > 0 && !selectedSupplierId)}
+            onClick={() => handleSaveNewProduct(true)}
+          >
+            Atur Nanti
+          </button>
+          <button
+            type="button"
             class={btnSubmit}
             style={{ background: 'linear-gradient(135deg,#92400e,#b45309)' }}
-            disabled={!newName.trim() || hasPriceError}
-            onClick={handleSaveNewProduct}
+            disabled={!newName.trim() || !newCatId || (suppliers.length > 0 && !selectedSupplierId) || hasPriceError}
+            onClick={() => handleSaveNewProduct(false)}
           >
-            Simpan Produk Baru
+            Simpan
           </button>
         </div>
       </div>
