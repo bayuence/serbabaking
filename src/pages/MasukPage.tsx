@@ -162,7 +162,7 @@ export function MasukPage({ user }: MasukPageProps) {
 
       await loadData();
       if (navigator.onLine) {
-        fullSync().catch(() => {});
+        fullSync({ push: true }).catch(() => {});
       }
       playBeep('success');
       setFeedback({

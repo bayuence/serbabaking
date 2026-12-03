@@ -416,10 +416,8 @@ export async function pushStockBatches(): Promise<number> {
 // Dipanggil saat app pertama buka (online) atau saat koneksi pulih
 // ─────────────────────────────────────────────────────────────
 
-export async function fullSync(): Promise<{ pulled: string[]; pushed: number }> {
-  const pulled: string[] = [];
+export async function pushAllNow(): Promise<number> {
   let pushed = 0;
-
   try {
     await pushCategoriesAndUnits();
     await pushSuppliers();
@@ -434,6 +432,20 @@ export async function fullSync(): Promise<{ pulled: string[]; pushed: number }> 
       fetch('https://script.google.com/macros/s/AKfycbxjwyIUNzGZ7larexwguh9mUpFqsLdSVa5CDs_Rihz9frPyulCT3uTjFRIkOiGNva9h/exec', {
         mode: 'no-cors',
       }).catch(() => {});
+    }
+  } catch (err) {
+    console.warn('[sync] pushAllNow error:', err);
+  }
+  return pushed;
+}
+
+export async function fullSync(options?: { push?: boolean }): Promise<{ pulled: string[]; pushed: number }> {
+  const pulled: string[] = [];
+  let pushed = 0;
+
+  try {
+    if (options?.push) {
+      pushed = await pushAllNow();
     }
 
     await pullCategories(); pulled.push('categories');

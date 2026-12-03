@@ -249,7 +249,7 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
     });
     await loadData();
     if (navigator.onLine) {
-      fullSync().catch(() => {});
+      fullSync({ push: true }).catch(() => {});
     }
   };
 

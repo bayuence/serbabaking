@@ -704,21 +704,27 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
           )}
         </div>
 
-        {/* 3. Nama Supplier * (atau Atur Nanti) */}
+        {/* 3. Nama Supplier * */}
         <div>
           <label class={labelCls}>Nama Supplier <span class="text-rose-600">*</span></label>
-          <select
-            class={inputCls}
-            value={selectedSupplierId}
-            onChange={(e) => setSelectedSupplierId((e.target as HTMLSelectElement).value)}
-          >
-            <option value="atur-nanti">Atur Nanti (Lengkapi di Menu Supplier / Master Barang)</option>
-            {suppliers.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}{s.phone ? ` (${s.phone})` : ''}
-              </option>
-            ))}
-          </select>
+          {suppliers.length === 0 ? (
+            <div class="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs font-semibold text-amber-800">
+              Belum ada supplier. Silakan tambah di menu <strong>Gudang &rarr; Supplier</strong>.
+            </div>
+          ) : (
+            <select
+              class={inputCls}
+              value={selectedSupplierId}
+              onChange={(e) => setSelectedSupplierId((e.target as HTMLSelectElement).value)}
+            >
+              <option value="">— Pilih Supplier —</option>
+              {suppliers.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}{s.phone ? ` (${s.phone})` : ''}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
         {/* 4. Tujuan Masuk: Gudang atau Display / Rak */}
