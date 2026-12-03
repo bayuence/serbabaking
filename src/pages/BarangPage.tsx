@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { db } from '../lib/db';
 import { getAllProductStocks, logAudit, recordQuickAudit, sortBatchesFEFO } from '../lib/ledger';
+import { fullSync } from '../lib/sync';
 import { daysUntil, formatDate, formatDateTimeFull, formatQty, formatRibuan, formatRupiah, newId, parseRibuan } from '../lib/format';
 import type { Category, Product, ProductBarcode, ProductUnit, StockBatch, StockMovement, Unit, User } from '../types/models';
 import { isOwner } from '../stores/auth';
@@ -247,6 +248,9 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
       detail: `Hapus produk ${p.name}`,
     });
     await loadData();
+    if (navigator.onLine) {
+      fullSync().catch(() => {});
+    }
   };
 
   const q = search.trim().toLowerCase();

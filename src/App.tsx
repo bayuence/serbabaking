@@ -163,6 +163,9 @@ export function App() {
   const selectTab = (next: NavTab) => {
     setTab(next);
     setDrawerOpen(false);
+    if (navigator.onLine) {
+      fullSync().catch(() => {});
+    }
   };
 
   return (

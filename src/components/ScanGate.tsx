@@ -98,7 +98,6 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [selectedSupplierId, setSelectedSupplierId] = useState<string>('atur-nanti');
   const [location, setLocation] = useState<'gudang' | 'display'>('gudang');
-  const [knownSource, setKnownSource] = useState<'supplier' | 'gudang'>('supplier');
 
   const [step, setStep] = useState<
     'scan' | 'known' | 'unknown-check' | 'unknown-new' | 'confirm-merge'
@@ -509,68 +508,6 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
               <input class={inputCls} type="text" value={batchNo} placeholder="opsional"
                 onInput={(e) => setBatchNo((e.target as HTMLInputElement).value)} />
             </div>
-          </div>
-          {/* Asal & Tujuan Barang (untuk barang sudah dikenali) */}
-          <div class="space-y-2 pt-2 border-t border-stone-200/70">
-            <label class={labelCls}>Barang Ini Datang Dari Mana?</label>
-            <div class="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setKnownSource('supplier')}
-                class={`min-h-[40px] rounded-xl font-bold text-xs border transition cursor-pointer ${
-                  knownSource === 'supplier'
-                    ? 'bg-amber-700 border-amber-700 text-white'
-                    : 'bg-white border-stone-200 text-stone-700'
-                }`}
-              >
-                Dari Supplier
-              </button>
-              <button
-                type="button"
-                onClick={() => { setKnownSource('gudang'); setLocation('display'); }}
-                class={`min-h-[40px] rounded-xl font-bold text-xs border transition cursor-pointer ${
-                  knownSource === 'gudang'
-                    ? 'bg-teal-700 border-teal-700 text-white'
-                    : 'bg-white border-stone-200 text-stone-700'
-                }`}
-              >
-                Dari Gudang
-              </button>
-            </div>
-
-            {knownSource === 'gudang' ? (
-              <div class="text-[11px] font-semibold text-teal-800 bg-teal-50 border border-teal-200 rounded-xl px-3 py-2">
-                Pindah ke <strong>Display / Rak (Satuan)</strong> — otomatis mengurangi stok Gudang.
-              </div>
-            ) : (
-              <div class="space-y-1.5">
-                <label class={labelCls}>Simpan Di Mana?</label>
-                <div class="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setLocation('gudang')}
-                    class={`min-h-[40px] rounded-xl font-bold text-xs border transition cursor-pointer ${
-                      location === 'gudang'
-                        ? 'bg-amber-700 border-amber-700 text-white'
-                        : 'bg-white border-stone-200 text-stone-700'
-                    }`}
-                  >
-                    Simpan di Gudang
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLocation('display')}
-                    class={`min-h-[40px] rounded-xl font-bold text-xs border transition cursor-pointer ${
-                      location === 'display'
-                        ? 'bg-teal-700 border-teal-700 text-white'
-                        : 'bg-white border-stone-200 text-stone-700'
-                    }`}
-                  >
-                    Display (Satuan)
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
         </div>
 
@@ -993,86 +930,14 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
               onInput={(e) => setNewBatchNo((e.target as HTMLInputElement).value)}
             />
           </div>
-          {/* Asal & Tujuan Barang (untuk barang sudah dikenali) */}
-          <div class="space-y-2 pt-2 border-t border-stone-200/70">
-            <label class={labelCls}>Barang Ini Datang Dari Mana?</label>
-            <div class="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setKnownSource('supplier')}
-                class={`min-h-[40px] rounded-xl font-bold text-xs border transition cursor-pointer ${
-                  knownSource === 'supplier'
-                    ? 'bg-amber-700 border-amber-700 text-white'
-                    : 'bg-white border-stone-200 text-stone-700'
-                }`}
-              >
-                Dari Supplier
-              </button>
-              <button
-                type="button"
-                onClick={() => { setKnownSource('gudang'); setLocation('display'); }}
-                class={`min-h-[40px] rounded-xl font-bold text-xs border transition cursor-pointer ${
-                  knownSource === 'gudang'
-                    ? 'bg-teal-700 border-teal-700 text-white'
-                    : 'bg-white border-stone-200 text-stone-700'
-                }`}
-              >
-                Dari Gudang
-              </button>
-            </div>
-
-            {knownSource === 'gudang' ? (
-              <div class="text-[11px] font-semibold text-teal-800 bg-teal-50 border border-teal-200 rounded-xl px-3 py-2">
-                Pindah ke <strong>Display / Rak (Satuan)</strong> — otomatis mengurangi stok Gudang.
-              </div>
-            ) : (
-              <div class="space-y-1.5">
-                <label class={labelCls}>Simpan Di Mana?</label>
-                <div class="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setLocation('gudang')}
-                    class={`min-h-[40px] rounded-xl font-bold text-xs border transition cursor-pointer ${
-                      location === 'gudang'
-                        ? 'bg-amber-700 border-amber-700 text-white'
-                        : 'bg-white border-stone-200 text-stone-700'
-                    }`}
-                  >
-                    Simpan di Gudang
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLocation('display')}
-                    class={`min-h-[40px] rounded-xl font-bold text-xs border transition cursor-pointer ${
-                      location === 'display'
-                        ? 'bg-teal-700 border-teal-700 text-white'
-                        : 'bg-white border-stone-200 text-stone-700'
-                    }`}
-                  >
-                    Display (Satuan)
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
         </div>
 
-        <div class="flex flex-col gap-2">
-          <div class="flex gap-2">
-            <button class={btnSecondary} onClick={() => setStep('scan')}>Batal</button>
-            <button
-              type="button"
-              disabled={!newName.trim() || !newCatId || !selectedSupplierId}
-              onClick={handleSaveNewProduct}
-              class="flex-1 h-[52px] px-3 rounded-2xl border-2 border-amber-700 text-amber-800 font-bold text-xs sm:text-sm hover:bg-amber-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition"
-            >
-              Atur Nanti
-            </button>
-          </div>
+        <div class="flex gap-3">
+          <button class={btnSecondary} onClick={() => setStep('scan')}>Batal</button>
           <button
             class={btnSubmit}
             style={{ background: 'linear-gradient(135deg,#92400e,#b45309)' }}
-            disabled={!newName.trim() || !newCatId || hasPriceError}
+            disabled={!newName.trim() || hasPriceError}
             onClick={handleSaveNewProduct}
           >
             Simpan Produk Baru
@@ -1123,68 +988,6 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
             <label class={labelCls}>Tgl. Kedaluwarsa</label>
             <input class={inputCls} type="date" value={newExpiry}
               onInput={(e) => setNewExpiry((e.target as HTMLInputElement).value)} />
-          </div>
-          {/* Asal & Tujuan Barang (untuk barang sudah dikenali) */}
-          <div class="space-y-2 pt-2 border-t border-stone-200/70">
-            <label class={labelCls}>Barang Ini Datang Dari Mana?</label>
-            <div class="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setKnownSource('supplier')}
-                class={`min-h-[40px] rounded-xl font-bold text-xs border transition cursor-pointer ${
-                  knownSource === 'supplier'
-                    ? 'bg-amber-700 border-amber-700 text-white'
-                    : 'bg-white border-stone-200 text-stone-700'
-                }`}
-              >
-                Dari Supplier
-              </button>
-              <button
-                type="button"
-                onClick={() => { setKnownSource('gudang'); setLocation('display'); }}
-                class={`min-h-[40px] rounded-xl font-bold text-xs border transition cursor-pointer ${
-                  knownSource === 'gudang'
-                    ? 'bg-teal-700 border-teal-700 text-white'
-                    : 'bg-white border-stone-200 text-stone-700'
-                }`}
-              >
-                Dari Gudang
-              </button>
-            </div>
-
-            {knownSource === 'gudang' ? (
-              <div class="text-[11px] font-semibold text-teal-800 bg-teal-50 border border-teal-200 rounded-xl px-3 py-2">
-                Pindah ke <strong>Display / Rak (Satuan)</strong> — otomatis mengurangi stok Gudang.
-              </div>
-            ) : (
-              <div class="space-y-1.5">
-                <label class={labelCls}>Simpan Di Mana?</label>
-                <div class="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setLocation('gudang')}
-                    class={`min-h-[40px] rounded-xl font-bold text-xs border transition cursor-pointer ${
-                      location === 'gudang'
-                        ? 'bg-amber-700 border-amber-700 text-white'
-                        : 'bg-white border-stone-200 text-stone-700'
-                    }`}
-                  >
-                    Simpan di Gudang
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLocation('display')}
-                    class={`min-h-[40px] rounded-xl font-bold text-xs border transition cursor-pointer ${
-                      location === 'display'
-                        ? 'bg-teal-700 border-teal-700 text-white'
-                        : 'bg-white border-stone-200 text-stone-700'
-                    }`}
-                  >
-                    Display (Satuan)
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
         </div>
 

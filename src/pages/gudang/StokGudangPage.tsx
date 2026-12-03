@@ -154,12 +154,15 @@ export function StokGudangPage() {
                     Isi/Dus: <strong>{r.isiPerDus}</strong> &bull; Masuk: <strong>{formatQty(r.totalMasuk)}</strong> &bull; Keluar: <strong>{formatQty(r.totalKeluar)}</strong>
                   </div>
                 </div>
-                <div class="text-right shrink-0">
-                  <div class="text-xs font-extrabold text-slate-800">
-                    {formatQty(r.stokDus)} Dus | {formatQty(r.displayPcs)} Pcs
+                <div class="text-right shrink-0 space-y-0.5">
+                  <div class="text-xs font-extrabold text-amber-800">
+                    Gudang: {formatQty(r.stokDus)} Dus ({formatQty(r.stokDus * r.isiPerDus)} Pcs)
                   </div>
-                  <div class="text-[11px] font-semibold text-emerald-700 mt-0.5">
-                    {formatRupiah(r.nilaiAset)}
+                  <div class="text-xs font-bold text-teal-700">
+                    Display: {formatQty(r.displayPcs)} Pcs
+                  </div>
+                  <div class="text-[11px] font-semibold text-emerald-700">
+                    Aset: {formatRupiah(r.nilaiAset)}
                   </div>
                 </div>
               </div>
