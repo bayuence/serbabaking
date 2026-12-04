@@ -14,6 +14,8 @@ import { LaporanPage } from './pages/LaporanPage';
 import { MasterDataPage } from './pages/MasterDataPage';
 import { RiwayatKasirPage } from './pages/RiwayatKasirPage';
 import { KelolaMasukPage } from './pages/KelolaMasukPage';
+import { KelolaKeluarPage } from './pages/KelolaKeluarPage';
+import { KelolaJualanOnlinePage } from './pages/KelolaJualanOnlinePage';
 import { KehilanganPage } from './pages/KehilanganPage';
 import { MasterBarangPage } from './pages/gudang/MasterBarangPage';
 import { LogMutasiPage } from './pages/gudang/LogMutasiPage';
@@ -47,9 +49,9 @@ const GUDANG_SUBMENU: Array<{ id: NavTab; fullLabel: string }> = [
 
 const ADMIN_NAV: Array<{ id: NavTab; fullLabel: string; icon: IconName }> = [
   { id: 'admin-masuk', fullLabel: 'Edit Barang Masuk', icon: 'inbox' },
-  { id: 'admin-kasir', fullLabel: 'Kelola Riwayat Kasir', icon: 'cashier' },
+  { id: 'admin-keluar', fullLabel: 'Kelola Barang Keluar', icon: 'minus' },
+  { id: 'admin-online', fullLabel: 'Kelola Jualan Online', icon: 'chart' },
   { id: 'audit', fullLabel: 'Audit Stok (Opname)', icon: 'check' },
-  { id: 'laporan', fullLabel: 'Laporan Penjualan', icon: 'chart' },
   { id: 'master', fullLabel: 'Kelola Kategori & Satuan', icon: 'layers' },
 ];
 
@@ -68,7 +70,9 @@ const PAGE_TITLES: Record<NavTab, string> = {
   'gudang-stok': 'Stok Gudang & Display',
   'gudang-supplier': 'Supplier',
   'admin-masuk': 'Edit Barang Masuk',
-  'admin-kasir': 'Kelola Riwayat Kasir',
+  'admin-keluar': 'Kelola Barang Keluar',
+  'admin-online': 'Kelola Jualan Online',
+  'admin-kasir': 'Kelola Barang Keluar',
   audit: 'Audit Stok',
   laporan: 'Laporan Penjualan',
   master: 'Kategori & Satuan',
@@ -256,7 +260,8 @@ export function App() {
         {tab === 'gudang-stok' && owner && <StokGudangPage />}
         {tab === 'gudang-supplier' && owner && <SupplierPage user={user} />}
         {tab === 'admin-masuk' && owner && <KelolaMasukPage user={user} />}
-        {tab === 'admin-kasir' && owner && <RiwayatKasirPage user={user} adminMode />}
+        {(tab === 'admin-keluar' || tab === 'admin-kasir') && owner && <KelolaKeluarPage user={user} />}
+        {tab === 'admin-online' && owner && <KelolaJualanOnlinePage />}
         {tab === 'audit' && owner && <OpnamePage user={user} />}
         {tab === 'laporan' && owner && <LaporanPage user={user} />}
         {tab === 'master' && owner && <MasterDataPage />}
@@ -270,7 +275,7 @@ export function App() {
               className="w-72 max-w-[82%] bg-white h-full shadow-2xl flex flex-col justify-between p-4"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="space-y-5 overflow-y-auto">
+              <div className="space-y-5 overflow-y-auto flex-1 pr-1 pb-4">
                 {/* User Info */}
                 <div className="flex items-center justify-between pb-3 border-b border-stone-100">
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -329,7 +334,7 @@ export function App() {
                         <Icon name="package" className="w-5 h-5 shrink-0 text-amber-700" />
                         <span>Gudang</span>
                       </div>
-                      <div className="pl-7 space-y-0.5">
+                      <div className="ml-5 pl-3 border-l-2 border-amber-200/80 space-y-0.5">
                         {GUDANG_SUBMENU.map((sub) => {
                           const active = tab === sub.id || (sub.id === 'gudang-master' && tab === 'admin-barang');
                           return (
