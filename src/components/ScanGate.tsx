@@ -96,7 +96,7 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
   const [categories, setCategories] = useState<Category[]>([]);
   const [units, setUnits] = useState<Unit[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
-  const [selectedSupplierId, setSelectedSupplierId] = useState<string>('atur-nanti');
+  const [selectedSupplierId, setSelectedSupplierId] = useState<string>('');
   const [location, setLocation] = useState<'gudang' | 'display'>('gudang');
 
   const [step, setStep] = useState<

@@ -11,7 +11,6 @@
 
 import { db } from './db';
 import type { SettingItem } from '../types/models';
-import { fullSync } from './sync';
 
 const DEFAULT_SETTINGS: SettingItem[] = [
   { key: 'store_name',          value: 'Serba Baking Mitarasa' },
@@ -71,13 +70,5 @@ export async function ensureSeedData(): Promise<void> {
     }
   }
 
-  // Coba sync dari Supabase jika online
-  // (akan pull produk, supplier, customers, stok, dll dari cloud)
-  if (navigator.onLine) {
-    try {
-      await fullSync();
-    } catch {
-      // Offline atau belum dikonfigurasi — tidak masalah, app tetap jalan dengan data lokal
-    }
-  }
+  // Sinkronisasi Supabase dijalankan non-blocking oleh App.tsx setelah UI siap
 }

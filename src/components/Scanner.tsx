@@ -220,14 +220,25 @@ export function Scanner({
 
         let rafId = 0;
         let busy = false;
+        let pendingCode = '';
+        let pendingTime = 0;
         const tick = async () => {
           if (cancelled) return;
           if (!busy && video.readyState >= 2) {
             busy = true;
             try {
               const results = await detector.detect(video);
-              if (results.length > 0 && results[0].rawValue) {
-                emitScan(results[0].rawValue);
+              const val = results.length > 0 ? results[0].rawValue?.trim() : '';
+              if (val) {
+                const now = Date.now();
+                // Wajib 2 frame berturut-turut membaca kode yang sama agar tidak salah baca 1 digit
+                if (val === pendingCode && now - pendingTime < 600) {
+                  pendingCode = '';
+                  emitScan(val);
+                } else {
+                  pendingCode = val;
+                  pendingTime = now;
+                }
               }
             } catch {
               // Abaikan error frame tunggal

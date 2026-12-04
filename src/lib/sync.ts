@@ -120,9 +120,20 @@ export async function pushReceipts(): Promise<number> {
 
   const supabase = getSupabase();
 
+  const cleanReceipts = receipts.map((r) => ({
+    id: r.id,
+    supplier_id: r.supplier_id || null,
+    invoice_no: r.invoice_no,
+    received_at: r.received_at,
+    total: r.total,
+    paid: r.paid,
+    note: r.note ?? '',
+    created_by: r.created_by ?? '',
+  }));
+
   const { error: rErr } = await supabase
     .from('receipts')
-    .upsert(receipts, { onConflict: 'id' });
+    .upsert(cleanReceipts, { onConflict: 'id' });
   if (rErr) {
     logPushError('[sync] pushReceipts error:', rErr.message);
     return 0;
@@ -135,9 +146,20 @@ export async function pushReceipts(): Promise<number> {
     .toArray();
 
   if (items.length > 0) {
+    const cleanItems = items.map((i) => ({
+      id: i.id,
+      receipt_id: i.receipt_id,
+      product_id: i.product_id,
+      unit_id: i.unit_id,
+      qty: i.qty,
+      qty_base: i.qty_base,
+      buy_price: i.buy_price,
+      batch_no: i.batch_no ?? '',
+      expiry_date: i.expiry_date || null,
+    }));
     const { error: riErr } = await supabase
       .from('receipt_items')
-      .upsert(items, { onConflict: 'id' });
+      .upsert(cleanItems, { onConflict: 'id' });
     if (riErr) {
       logPushError('[sync] pushReceiptItems error:', riErr.message);
     }
