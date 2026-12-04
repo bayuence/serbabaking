@@ -34,11 +34,17 @@ export async function muatDaftarKaryawan(): Promise<KaryawanPresensi[]> {
     const supabase = getSupabasePresensi();
     const { data, error } = await supabase
       .from('User')
-      .select('id, name, dob, role, photo')
+      .select('id, name, dob, role, photo, divisionId, Division:divisionId(id, name)')
       .order('name', { ascending: true });
 
     if (error || !data) return [];
-    return data as KaryawanPresensi[];
+    return (data as unknown as Array<KaryawanPresensi & { Division?: { id: string; name: string } | Array<{ id: string; name: string }> | null }>).map((k) => {
+      const div = Array.isArray(k.Division) ? k.Division[0] : k.Division;
+      return {
+        ...k,
+        divisionName: div?.name || k.role || 'Operasional',
+      };
+    });
   } catch (err) {
     console.warn('Gagal koneksi Presensi:', err);
     return [];

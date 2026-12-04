@@ -5,7 +5,7 @@ import { getSesi, hapusSesi, sessionToUser, type UserSession } from './lib/sesi'
 import { isOwner } from './stores/auth';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage, type NavTab } from './pages/DashboardPage';
-import { KasirPage } from './pages/KasirPage';
+import { KeluarPage } from './pages/KeluarPage';
 import { MasukPage } from './pages/MasukPage';
 import { BarangPage } from './pages/BarangPage';
 import { RiwayatPage } from './pages/RiwayatPage';
@@ -23,7 +23,7 @@ import { Icon, type IconName } from './components/Icon';
 
 const FOOTER_NAV: Array<{ id: NavTab; label: string; icon: IconName }> = [
   { id: 'dashboard', label: 'Beranda', icon: 'dashboard' },
-  { id: 'kasir', label: 'Kasir', icon: 'cashier' },
+  { id: 'keluar', label: 'Keluar', icon: 'minus' },
   { id: 'masuk', label: 'Masuk', icon: 'inbox' },
   { id: 'barang', label: 'Barang', icon: 'package' },
   { id: 'riwayat', label: 'Riwayat', icon: 'layers' },
@@ -31,8 +31,7 @@ const FOOTER_NAV: Array<{ id: NavTab; label: string; icon: IconName }> = [
 
 const OPERATIONAL_NAV: Array<{ id: NavTab; fullLabel: string; icon: IconName }> = [
   { id: 'dashboard', fullLabel: 'Beranda', icon: 'dashboard' },
-  { id: 'kasir', fullLabel: 'Kasir Penjualan', icon: 'cashier' },
-  { id: 'riwayat-kasir', fullLabel: 'Riwayat Kasir', icon: 'chart' },
+  { id: 'keluar', fullLabel: 'Barang Keluar', icon: 'minus' },
   { id: 'masuk', fullLabel: 'Barang Masuk', icon: 'inbox' },
   { id: 'barang', fullLabel: 'Barang & Stok', icon: 'package' },
   { id: 'kehilangan', fullLabel: 'Catatan Kehilangan', icon: 'alert' },
@@ -56,7 +55,8 @@ const ADMIN_NAV: Array<{ id: NavTab; fullLabel: string; icon: IconName }> = [
 
 const PAGE_TITLES: Record<NavTab, string> = {
   dashboard: 'Serba Baking Mitarasa',
-  kasir: 'Kasir Penjualan',
+  keluar: 'Barang Keluar',
+  kasir: 'Barang Keluar',
   'riwayat-kasir': 'Riwayat Kasir',
   masuk: 'Barang Masuk',
   barang: 'Barang & Stok',
@@ -244,7 +244,7 @@ export function App() {
         {tab === 'dashboard' && (
           <DashboardPage user={user} online={online} onNavigate={setTab} />
         )}
-        {tab === 'kasir' && <KasirPage user={user} />}
+        {(tab === 'keluar' || tab === 'kasir') && <KeluarPage user={user} />}
         {tab === 'riwayat-kasir' && <RiwayatKasirPage user={user} />}
         {tab === 'masuk' && <MasukPage user={user} />}
         {tab === 'barang' && <BarangPage user={user} />}

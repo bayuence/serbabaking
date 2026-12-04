@@ -125,7 +125,7 @@ export function RiwayatPage() {
 
   const FILTERS: Array<[RiwayatFilter, string]> = [
     ['all', 'Semua'],
-    ['sale', 'Penjualan'],
+    ['sale', 'Barang Keluar'],
     ['in', 'Barang Masuk'],
     ['adjust', 'Koreksi / Opname'],
     ['admin', 'Aktivitas Admin'],
@@ -209,7 +209,7 @@ export function RiwayatPage() {
                 : 'bg-blue-100 text-blue-800';
             const badgeLabel =
               item.type === 'sale'
-                ? 'Penjualan'
+                ? 'Barang Keluar'
                 : item.type === 'in'
                 ? 'Barang Masuk'
                 : item.type === 'admin'

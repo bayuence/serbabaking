@@ -8,6 +8,7 @@ import { Icon } from '../components/Icon';
 
 export type NavTab =
   | 'dashboard'
+  | 'keluar'
   | 'kasir'
   | 'riwayat-kasir'
   | 'masuk'
@@ -190,15 +191,15 @@ export function DashboardPage({ user, onNavigate }: DashboardPageProps) {
       <div className="grid grid-cols-2 gap-3">
         <button
           type="button"
-          onClick={() => onNavigate('kasir')}
+          onClick={() => onNavigate('keluar')}
           className="bg-white rounded-2xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.05)] border border-stone-100 flex items-center gap-3 active:scale-[0.98] transition cursor-pointer text-left"
         >
           <div className="w-11 h-11 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
-            <Icon name="cashier" className="w-6 h-6" />
+            <Icon name="minus" className="w-6 h-6" />
           </div>
           <div>
-            <div className="font-bold text-sm text-stone-900">Buka Kasir</div>
-            <div className="text-[11px] text-stone-500">Scan & jual</div>
+            <div className="font-bold text-sm text-stone-900">Barang Keluar</div>
+            <div className="text-[11px] text-stone-500">Catat ambil barang</div>
           </div>
         </button>
 
