@@ -450,36 +450,111 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
   if (step === 'known') {
     const catName = categories.find((c) => c.id === foundProduct?.category_id)?.name ?? '-';
     const baseUnitName = unitMap.get(foundProduct?.base_unit_id ?? '')?.name ?? 'pcs';
-    const pkgLabel = foundUnit
-      ? foundUnit.name + (foundFactor > 1 ? ` (1 ${foundUnit.name} = ${foundFactor} ${baseUnitName})` : '')
-      : baseUnitName;
+
+    const isBulk = foundFactor > 1;
+    const tipeLabel = isBulk
+      ? `${foundUnit?.name ?? 'Dus'} (isi ${foundFactor} ${baseUnitName})`
+      : `${foundUnit?.name ?? baseUnitName} (Satuan)`;
+    const sellPriceDisplay = isBulk
+      ? (foundSellPricePack && foundSellPricePack > 0
+          ? foundSellPricePack
+          : (foundProduct?.sell_price ?? 0) * foundFactor)
+      : (foundProduct?.sell_price ?? 0);
+    const qtyNum = Math.max(1, parseInt(qty, 10) || 1);
 
     return (
-      <div class="flex flex-col gap-4 pb-4">
-        {/* Info produk */}
-        <div class="rounded-2xl border border-stone-200 bg-white p-4 flex flex-col gap-1 shadow-sm">
-          <div class="flex items-center gap-2 mb-1">
-            <span class="text-[10px] font-bold uppercase tracking-widest bg-green-100 text-green-700 px-2 py-0.5 rounded-full">Produk Dikenal</span>
-            <span class="text-[10px] text-stone-400 font-mono">{scannedCode}</span>
+      <div class="flex flex-col gap-3.5 pb-4">
+        {/* Info produk singkat & jelas */}
+        <div class="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-1.5 shadow-sm">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[10px] font-bold uppercase tracking-wider bg-emerald-600 text-white px-2.5 py-0.5 rounded-full">
+              Terdeteksi &bull; {isBulk ? 'Kemasan Dus' : 'Satuan / Eceran'}
+            </span>
+            <span class="text-[10px] text-stone-500 font-mono">{scannedCode}</span>
           </div>
-          <div class="font-bold text-base text-stone-900">{foundProduct?.name ?? 'Produk tidak ditemukan'}</div>
-          <div class="text-xs text-stone-500">{catName} &bull; Kemasan: <strong>{pkgLabel}</strong></div>
-          {showOwnerPrice && (
-            <div class="text-xs text-stone-400 mt-0.5">
-              Harga beli terakhir: Rp {foundProduct?.buy_price_last.toLocaleString('id')}
-            </div>
-          )}
+          <div class="text-xs text-emerald-900">
+            Barcode <strong>{tipeLabel}</strong> milik:
+          </div>
+          <div class="font-extrabold text-lg text-stone-900 leading-tight">
+            {foundProduct?.name ?? 'Produk tidak ditemukan'}
+          </div>
+          <div class="flex items-center justify-between text-xs text-stone-600 pt-1 border-t border-emerald-200/70">
+            <span>Kategori: <strong>{catName}</strong></span>
+            <span>Jual: <strong class="text-amber-800">Rp {sellPriceDisplay.toLocaleString('id')}</strong></span>
+          </div>
         </div>
 
-        {/* Form masuk */}
-        <div class="flex flex-col gap-3">
-          <div class="grid grid-cols-2 gap-3">
-            <div>
-              <label class={labelCls}>Jumlah Masuk</label>
-              <input class={inputCls} type="number" inputMode="numeric" value={qty}
-                onInput={(e) => setQty((e.target as HTMLInputElement).value)} min="1" step="1" />
-              <span class="text-[10px] text-stone-400 mt-1 block">dalam satuan: {foundUnit?.name ?? baseUnitName}</span>
+        {/* Stepper Jumlah Cepat */}
+        <div class="rounded-2xl border border-stone-200 bg-white p-3.5 flex items-center justify-between gap-3">
+          <div>
+            <div class="text-xs font-bold text-stone-800">Jumlah Masuk</div>
+            <div class="text-[11px] text-stone-500">
+              {qtyNum} {foundUnit?.name ?? baseUnitName}
+              {isBulk ? ` (= ${qtyNum * foundFactor} ${baseUnitName})` : ''}
             </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setQty(String(Math.max(1, qtyNum - 1)))}
+              class="w-10 h-10 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 font-extrabold text-lg flex items-center justify-center cursor-pointer"
+            >
+              -
+            </button>
+            <input
+              type="number"
+              inputMode="numeric"
+              min="1"
+              step="1"
+              value={qty}
+              onInput={(e) => setQty((e.target as HTMLInputElement).value)}
+              class="w-16 h-10 text-center rounded-xl border border-stone-200 font-extrabold text-base text-stone-900"
+            />
+            <button
+              type="button"
+              onClick={() => setQty(String(qtyNum + 1))}
+              class="w-10 h-10 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 font-extrabold text-lg flex items-center justify-center cursor-pointer"
+            >
+              +
+            </button>
+          </div>
+        </div>
+
+        {/* Pilihan Langsung: Gudang atau Display */}
+        <div>
+          <label class={labelCls}>Simpan ke Mana?</label>
+          <div class="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setLocation('gudang')}
+              class={`min-h-[46px] rounded-xl font-bold text-xs border transition cursor-pointer ${
+                location === 'gudang'
+                  ? 'bg-amber-700 border-amber-700 text-white shadow-sm'
+                  : 'bg-white border-stone-200 text-stone-700'
+              }`}
+            >
+              Simpan di Gudang
+            </button>
+            <button
+              type="button"
+              onClick={() => setLocation('display')}
+              class={`min-h-[46px] rounded-xl font-bold text-xs border transition cursor-pointer ${
+                location === 'display'
+                  ? 'bg-teal-700 border-teal-700 text-white shadow-sm'
+                  : 'bg-white border-stone-200 text-stone-700'
+              }`}
+            >
+              Simpan di Display / Rak
+            </button>
+          </div>
+        </div>
+
+        {/* Opsi tambahan (tersembunyi agar tidak mengganggu scan cepat) */}
+        <details class="rounded-2xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-xs">
+          <summary class="font-semibold text-stone-600 cursor-pointer select-none">
+            Opsi tambahan (Harga Beli / Batch / Exp)
+          </summary>
+          <div class="pt-3 space-y-2.5">
             {showOwnerPrice && (
               <div>
                 <label class={labelCls}>Harga Beli (per {foundUnit?.name ?? baseUnitName}) (Rp)</label>
@@ -496,29 +571,30 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
                 />
               </div>
             )}
-          </div>
-          <div class="grid grid-cols-2 gap-3">
-            <div>
-              <label class={labelCls}>Tgl. Kedaluwarsa</label>
-              <input class={inputCls} type="date" value={expiryDate}
-                onInput={(e) => setExpiryDate((e.target as HTMLInputElement).value)} />
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label class={labelCls}>Tgl. Kedaluwarsa</label>
+                <input class={inputCls} type="date" value={expiryDate}
+                  onInput={(e) => setExpiryDate((e.target as HTMLInputElement).value)} />
+              </div>
+              <div>
+                <label class={labelCls}>No. Batch</label>
+                <input class={inputCls} type="text" value={batchNo} placeholder="opsional"
+                  onInput={(e) => setBatchNo((e.target as HTMLInputElement).value)} />
+              </div>
             </div>
-            <div>
-              <label class={labelCls}>No. Batch</label>
-              <input class={inputCls} type="text" value={batchNo} placeholder="opsional"
-                onInput={(e) => setBatchNo((e.target as HTMLInputElement).value)} />
-            </div>
           </div>
-        </div>
+        </details>
 
         <div class="flex gap-3">
-          <button class={btnSecondary} onClick={() => setStep('scan')}>Batal</button>
+          <button type="button" class={btnSecondary} onClick={() => setStep('scan')}>Batal</button>
           <button
+            type="button"
             class={btnSubmit}
             style={{ background: 'linear-gradient(135deg,#92400e,#b45309)' }}
             onClick={handleConfirmKnown}
           >
-            Simpan Barang Masuk
+            Simpan ({location === 'display' ? 'Display' : 'Gudang'})
           </button>
         </div>
       </div>
