@@ -86,8 +86,8 @@ export function RiwayatPage() {
       };
     });
 
-    const merged = [...mappedMovs, ...mappedAudits].sort((a, b) =>
-      b.timestamp.localeCompare(a.timestamp)
+    const merged = [...mappedMovs, ...mappedAudits].sort(
+      (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
     );
     setItems(merged);
     setLoading(false);

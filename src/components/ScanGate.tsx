@@ -11,7 +11,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { db } from '../lib/db';
 import { formatRibuan, newId, parseRibuan } from '../lib/format';
-import type { Category, Product, ProductBarcode, Supplier, Unit } from '../types/models';
+import type { Category, Product, ProductBarcode, ProductUnit, Supplier, Unit } from '../types/models';
 import { Scanner } from './Scanner';
 import { Icon } from './Icon';
 
@@ -93,11 +93,14 @@ interface ScanGateProps {
 
 export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGateProps) {
   const [products, setProducts] = useState<Product[]>([]);
+  const [productUnits, setProductUnits] = useState<ProductUnit[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [units, setUnits] = useState<Unit[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [selectedSupplierId, setSelectedSupplierId] = useState<string>('');
   const [location, setLocation] = useState<'gudang' | 'display'>('gudang');
+  const [manualQuery, setManualQuery] = useState('');
+  const [showScanner, setShowScanner] = useState(false);
 
   const [step, setStep] = useState<
     'scan' | 'known' | 'unknown-check' | 'unknown-new' | 'confirm-merge'
@@ -139,11 +142,12 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
   useEffect(() => {
     Promise.all([
       db.products.filter((x) => x.active).toArray(),
+      db.product_units.toArray(),
       db.categories.toArray(),
       db.units.toArray(),
       db.suppliers.orderBy('name').toArray(),
-    ]).then(([p, c, u, s]) => {
-      setProducts(p); setCategories(c); setUnits(u); setSuppliers(s);
+    ]).then(([p, pu, c, u, s]) => {
+      setProducts(p); setProductUnits(pu); setCategories(c); setUnits(u); setSuppliers(s);
       setNewCatId(c[0]?.id ?? '');
     });
   }, []);
@@ -422,25 +426,141 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
   const btnSecondary = 'px-6 h-[52px] rounded-2xl font-bold text-sm transition active:scale-[0.98] shrink-0 bg-stone-200 text-stone-700';
   const btnSubmit = 'flex-1 h-[52px] px-4 rounded-2xl font-bold text-white text-sm transition active:scale-[0.98] whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed';
 
+  const handleSelectManualProduct = async (prod: Product, bulk?: ProductUnit) => {
+    const unitId = bulk ? bulk.unit_id : prod.base_unit_id;
+    const unit = unitMap.get(unitId) ?? (await db.units.get(unitId)) ?? null;
+    const factor = bulk ? bulk.factor_to_base : 1;
+    const bc = await db.product_barcodes
+      .where('product_id').equals(prod.id)
+      .filter((b) => b.unit_id === unitId)
+      .first();
+
+    setScannedCode(bc?.barcode ?? prod.sku);
+    setFoundProduct(prod);
+    setFoundUnit(unit);
+    setFoundFactor(factor);
+    setFoundSellPricePack(bulk?.sell_price);
+    const initialBuy = factor > 1
+      ? (bulk?.buy_price || prod.buy_price_last * factor)
+      : prod.buy_price_last;
+    setBuyPrice(initialBuy > 0 ? formatRibuan(initialBuy) : '');
+    setQty('1');
+    setBatchNo('');
+    setExpiryDate('');
+    setManualQuery('');
+    setStep('known');
+  };
+
+  const handleCreateManualNew = async (initialName: string) => {
+    const autoCode = `SBM${Date.now().toString().slice(-8)}`;
+    await handleScan(autoCode);
+    if (initialName.trim()) {
+      setNewName(initialName.trim());
+    }
+    setManualQuery('');
+  };
+
   // ── STEP: scan ─────────────────────────────────────────────────────────────
   if (step === 'scan') {
+    const mq = manualQuery.trim().toLowerCase();
+    const matchedProducts = mq
+      ? products.filter((p) =>
+          p.name.toLowerCase().includes(mq) ||
+          p.sku.toLowerCase().includes(mq) ||
+          (p.brand ?? '').toLowerCase().includes(mq)
+        ).slice(0, 6)
+      : [];
+
     return (
       <div class="space-y-2.5">
-        <Scanner
-          onScan={handleScan}
-          placeholder="Arahkan kamera atau gunakan scanner barcode"
-        />
-        <button
-          type="button"
-          onClick={() => {
-            const autoCode = `SBM${Date.now().toString().slice(-8)}`;
-            handleScan(autoCode);
-          }}
-          class="w-full min-h-[42px] px-3 rounded-xl border border-dashed border-amber-400 bg-amber-50/70 hover:bg-amber-100/70 text-amber-900 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition"
-        >
-          <Icon name="barcode" className="w-4 h-4" />
-          <span>Barang Tanpa Barcode / QR? Buat Kode Otomatis</span>
-        </button>
+        {/* Baris utama: Kiri = Cari / Auto-rekom nama barang, Kanan = Logo Scan Barcode */}
+        <div class="flex items-center gap-2">
+          <div class="relative flex-1">
+            <span class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400">
+              <Icon name="search" className="w-4 h-4" />
+            </span>
+            <input
+              type="search"
+              value={manualQuery}
+              onInput={(e) => setManualQuery((e.target as HTMLInputElement).value)}
+              placeholder="Cari nama barang atau ketik baru..."
+              class="w-full min-h-[50px] pl-10 pr-3 rounded-2xl bg-white border border-stone-200 shadow-sm text-sm font-medium text-stone-900 placeholder:text-stone-400 focus:outline-none focus:border-amber-600 focus:ring-2 focus:ring-amber-100"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowScanner((v) => !v)}
+            aria-label="Scan Barcode"
+            title="Scan Barcode"
+            class={`w-[54px] h-[50px] rounded-2xl flex items-center justify-center shrink-0 cursor-pointer transition active:scale-95 shadow-sm ${
+              showScanner
+                ? 'bg-rose-600 text-white'
+                : 'text-white'
+            }`}
+            style={showScanner ? undefined : { background: 'linear-gradient(135deg,#92400e,#b45309)' }}
+          >
+            <Icon name={showScanner ? 'close' : 'barcode'} className="w-6 h-6" />
+          </button>
+        </div>
+
+        {/* Scanner Barcode (tampil saat logo scan di kanan ditekan) */}
+        {showScanner && (
+          <div class="bg-white rounded-2xl border border-stone-200 shadow-sm p-3">
+            <Scanner
+              onScan={handleScan}
+              placeholder="Arahkan kamera atau gunakan scanner barcode"
+            />
+          </div>
+        )}
+
+        {/* Dropdown Auto-Rekomendasi + Pilihan Input Baru di paling bawah */}
+        {mq && (
+          <div class="rounded-2xl border border-amber-200 bg-amber-50/70 p-2.5 space-y-1.5 shadow-sm">
+            {matchedProducts.map((p) => {
+              const bulk = productUnits.find((pu) => pu.product_id === p.id && pu.factor_to_base > 1);
+              const bulkName = bulk ? (unitMap.get(bulk.unit_id)?.name ?? 'Dus') : '';
+              const baseName = unitMap.get(p.base_unit_id)?.name ?? 'Eceran';
+              const catName = categories.find((c) => c.id === p.category_id)?.name ?? '-';
+              return (
+                <div key={p.id} class="rounded-xl bg-white border border-stone-200 p-2.5 space-y-2">
+                  <div>
+                    <div class="font-bold text-xs text-stone-900">{p.name}</div>
+                    <div class="text-[10px] text-stone-500">
+                      {catName}{bulk ? ` • 1 ${bulkName} = ${bulk.factor_to_base} ${baseName}` : ''}
+                    </div>
+                  </div>
+                  <div class="flex gap-1.5">
+                    {bulk && (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectManualProduct(p, bulk)}
+                        class="flex-1 min-h-[34px] px-2.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-bold cursor-pointer"
+                      >
+                        + Masuk {bulkName} (isi {bulk.factor_to_base})
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleSelectManualProduct(p)}
+                      class="flex-1 min-h-[34px] px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      + Masuk {baseName}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={() => handleCreateManualNew(manualQuery)}
+              class="w-full min-h-[42px] px-3 rounded-xl border border-dashed border-amber-500 bg-white hover:bg-amber-100/70 text-amber-900 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition"
+            >
+              <Icon name="plus" className="w-4 h-4" />
+              <span>Input Baru &ldquo;{manualQuery.trim()}&rdquo;</span>
+            </button>
+          </div>
+        )}
       </div>
     );
   }

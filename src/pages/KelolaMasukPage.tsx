@@ -70,7 +70,7 @@ export function KelolaMasukPage({ user }: KelolaMasukPageProps) {
       });
     }
 
-    mapped.sort((a, b) => b.receipt.received_at.localeCompare(a.receipt.received_at));
+    mapped.sort((a, b) => new Date(b.receipt.received_at).getTime() - new Date(a.receipt.received_at).getTime());
     setRows(mapped);
     setLoading(false);
   };

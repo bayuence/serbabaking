@@ -51,8 +51,6 @@ export function MasukPage({ user }: MasukPageProps) {
     sellPrice: number;
     unitName: string;
   } | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [scanning, setScanning] = useState(false);
 
   const loadData = async () => {
     await db.users.put(user);
@@ -111,7 +109,7 @@ export function MasukPage({ user }: MasukPageProps) {
       });
     }
 
-    rows.sort((a, b) => b.receipt.received_at.localeCompare(a.receipt.received_at));
+    rows.sort((a, b) => new Date(b.receipt.received_at).getTime() - new Date(a.receipt.received_at).getTime());
     setHistoryRows(rows);
   };
 
@@ -132,8 +130,6 @@ export function MasukPage({ user }: MasukPageProps) {
   // ── ScanGate callback: langsung simpan ke database & stok ─────────────────
 
   const handleScanGateConfirm = async (result: ScanGateResult) => {
-    setScanning(false);
-    setSaving(true);
     try {
       const invoiceNo = makeInvoiceNo('RCV');
       const buyPricePerUnitScan =
@@ -174,8 +170,6 @@ export function MasukPage({ user }: MasukPageProps) {
     } catch {
       playBeep('error');
       setFeedback({ type: 'error', message: 'Gagal menyimpan barang masuk.' });
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -208,39 +202,8 @@ export function MasukPage({ user }: MasukPageProps) {
         </div>
       )}
 
-      {/* Tombol scan */}
-      {!scanning && (
-        <button
-          type="button"
-          disabled={saving}
-          onClick={() => setScanning(true)}
-          class="w-full h-[56px] rounded-2xl font-bold text-white text-sm flex items-center justify-center gap-2 transition active:scale-[0.98] disabled:opacity-60"
-          style={{
-            background: 'linear-gradient(135deg,#92400e,#b45309)',
-            boxShadow: '0 4px 16px rgba(180,83,9,0.3)',
-          }}
-        >
-          <Icon name="barcode" className="w-5 h-5" />
-          {saving ? 'Menyimpan...' : 'Scan Barcode Barang Masuk'}
-        </button>
-      )}
-
-      {/* ScanGate — tampil saat scanning */}
-      {scanning && (
-        <div class="bg-white rounded-2xl border border-stone-200 shadow-sm p-4">
-          <div class="flex items-center justify-between mb-3">
-            <span class="font-bold text-sm text-stone-800">Scan Barcode</span>
-            <button
-              type="button"
-              onClick={() => setScanning(false)}
-              class="text-xs text-stone-500 font-semibold px-3 py-1.5 rounded-xl bg-stone-100 cursor-pointer"
-            >
-              Tutup
-            </button>
-          </div>
-          <ScanGate showOwnerPrice={owner} userId={user.id} onConfirm={handleScanGateConfirm} />
-        </div>
-      )}
+      {/* Input Barang Masuk: Kiri Cari & Auto-Rekom, Kanan Logo Scan Barcode */}
+      <ScanGate showOwnerPrice={owner} userId={user.id} onConfirm={handleScanGateConfirm} />
 
       {/* Header Riwayat Barang Masuk */}
       <div class="space-y-2.5">
