@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { ensureSeedData } from './lib/seed';
-import { fullSync, subscribeRealtime } from './lib/sync';
+import { fullSync, publishUser, subscribeRealtime } from './lib/sync';
 import { getSesi, hapusSesi, sessionToUser, type UserSession } from './lib/sesi';
 import { isOwner } from './stores/auth';
 import { LoginPage } from './pages/LoginPage';
@@ -138,8 +138,14 @@ export function App() {
     };
   }, [ready, online]);
 
-  if (!ready) {
-    return (
+  // Publikasikan nama pengguna yang login agar terbaca di semua perangkat
+  useEffect(() => {
+    if (!session || !online) return;
+    const u = sessionToUser(session);
+    publishUser({ id: u.id, name: u.name, role: u.role }).catch(() => {});
+  }, [session, online]);
+
+  if (!ready) {    return (
       <div className="min-h-[100dvh] max-w-[440px] mx-auto bg-[#F4F5F7] flex items-center justify-center text-stone-500 text-sm font-medium">
         Menyiapkan aplikasi...
       </div>

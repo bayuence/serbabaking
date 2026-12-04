@@ -24,9 +24,17 @@ import type {
   Unit,
 } from '../types/models';
 
-// ─────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // PUSH: kirim data lokal yang belum synced ke Supabase
-// ─────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+let pushHadError = false;
+let suppressTracking = 0;
+
+function logPushError(...args: unknown[]): void {
+  pushHadError = true;
+  console.error(...args);
+}
 
 export async function pushStockMovements(): Promise<number> {
   const unsynced = await db.stock_movements
@@ -35,11 +43,12 @@ export async function pushStockMovements(): Promise<number> {
 
   if (unsynced.length === 0) return 0;
 
+  const localBatchIds = new Set((await db.stock_batches.toArray()).map((b) => b.id));
   const supabase = getSupabase();
   const rows = unsynced.map((m) => ({
     id: m.id,
     product_id: m.product_id,
-    batch_id: m.batch_id ?? null,
+    batch_id: m.batch_id && localBatchIds.has(m.batch_id) ? m.batch_id : null,
     type: m.type,
     qty_base: m.qty_base,
     ref_type: m.ref_type,
@@ -55,14 +64,19 @@ export async function pushStockMovements(): Promise<number> {
     .upsert(rows, { onConflict: 'id' });
 
   if (error) {
-    console.error('[sync] pushStockMovements error:', error.message);
+    logPushError('[sync] pushStockMovements error:', error.message);
     return 0;
   }
 
-  // Tandai sebagai synced di lokal
-  await db.stock_movements.bulkPut(
-    unsynced.map((m) => ({ ...m, synced: true }))
-  );
+  // Tandai sebagai synced di lokal (tanpa memicu pelacak perubahan)
+  suppressTracking++;
+  try {
+    await db.stock_movements.bulkPut(
+      unsynced.map((m) => ({ ...m, synced: true }))
+    );
+  } finally {
+    suppressTracking--;
+  }
 
   return unsynced.length;
 }
@@ -78,7 +92,7 @@ export async function pushSales(): Promise<number> {
     .from('sales')
     .upsert(sales, { onConflict: 'id' });
   if (saleErr) {
-    console.error('[sync] pushSales error:', saleErr.message);
+    logPushError('[sync] pushSales error:', saleErr.message);
     return 0;
   }
 
@@ -93,7 +107,7 @@ export async function pushSales(): Promise<number> {
       .from('sale_items')
       .upsert(items, { onConflict: 'id' });
     if (itemErr) {
-      console.error('[sync] pushSaleItems error:', itemErr.message);
+      logPushError('[sync] pushSaleItems error:', itemErr.message);
     }
   }
 
@@ -110,7 +124,7 @@ export async function pushReceipts(): Promise<number> {
     .from('receipts')
     .upsert(receipts, { onConflict: 'id' });
   if (rErr) {
-    console.error('[sync] pushReceipts error:', rErr.message);
+    logPushError('[sync] pushReceipts error:', rErr.message);
     return 0;
   }
 
@@ -125,16 +139,16 @@ export async function pushReceipts(): Promise<number> {
       .from('receipt_items')
       .upsert(items, { onConflict: 'id' });
     if (riErr) {
-      console.error('[sync] pushReceiptItems error:', riErr.message);
+      logPushError('[sync] pushReceiptItems error:', riErr.message);
     }
   }
 
   return receipts.length;
 }
 
-// ─────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // PULL: tarik master data dari Supabase ke IndexedDB
-// ─────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export async function pullCategories(): Promise<void> {
   const supabase = getSupabase();
@@ -269,9 +283,9 @@ export async function pullReceipts(limitDays = 90): Promise<void> {
   });
 }
 
-// ─────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // PUSH: produk baru/edit dari lokal ke Supabase
-// ─────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export async function pushProduct(productId: string): Promise<boolean> {
   const supabase = getSupabase();
@@ -282,7 +296,7 @@ export async function pushProduct(productId: string): Promise<boolean> {
     .from('products')
     .upsert(product, { onConflict: 'id' });
   if (error) {
-    console.error('[sync] pushProduct error:', error.message);
+    logPushError('[sync] pushProduct error:', error.message);
     return false;
   }
 
@@ -314,11 +328,15 @@ export async function pullStockMovements(limitDays = 90): Promise<void> {
     return;
   }
   await db.transaction('rw', db.stock_movements, async () => {
+    const unsyncedLocal = await db.stock_movements.filter((m) => !m.synced).toArray();
     await db.stock_movements.clear();
     if (data.length > 0) {
       await db.stock_movements.bulkPut(
         data.map((m: any) => ({ ...m, synced: true }))
       );
+    }
+    if (unsyncedLocal.length > 0) {
+      await db.stock_movements.bulkPut(unsyncedLocal);
     }
   });
 }
@@ -328,7 +346,7 @@ export async function pushSuppliers(): Promise<void> {
   if (sups.length === 0) return;
   const supabase = getSupabase();
   const { error } = await supabase.from('suppliers').upsert(sups, { onConflict: 'id' });
-  if (error) console.error('[sync] pushSuppliers error:', error.message);
+  if (error) logPushError('[sync] pushSuppliers error:', error.message);
 }
 
 export async function pushCategoriesAndUnits(): Promise<void> {
@@ -336,11 +354,11 @@ export async function pushCategoriesAndUnits(): Promise<void> {
   const [cats, uns] = await Promise.all([db.categories.toArray(), db.units.toArray()]);
   if (cats.length > 0) {
     const { error } = await supabase.from('categories').upsert(cats, { onConflict: 'name', ignoreDuplicates: true });
-    if (error) console.error('[sync] pushCategories error:', error.message);
+    if (error) logPushError('[sync] pushCategories error:', error.message);
   }
   if (uns.length > 0) {
     const { error } = await supabase.from('units').upsert(uns, { onConflict: 'name', ignoreDuplicates: true });
-    if (error) console.error('[sync] pushUnits error:', error.message);
+    if (error) logPushError('[sync] pushUnits error:', error.message);
   }
 }
 
@@ -372,7 +390,7 @@ export async function pushAllProducts(): Promise<number> {
 
   const { error: pErr } = await supabase.from('products').upsert(cleanProds, { onConflict: 'id' });
   if (pErr) {
-    console.error('[sync] pushAllProducts error:', pErr.message);
+    logPushError('[sync] pushAllProducts error:', pErr.message);
     return 0;
   }
   if (bcs.length > 0) {
@@ -384,7 +402,7 @@ export async function pushAllProducts(): Promise<number> {
       qty_per_scan: b.qty_per_scan,
     }));
     const { error: bErr } = await supabase.from('product_barcodes').upsert(cleanBcs, { onConflict: 'id' });
-    if (bErr) console.error('[sync] pushProductBarcodes error:', bErr.message);
+    if (bErr) logPushError('[sync] pushProductBarcodes error:', bErr.message);
   }
   if (pus.length > 0) {
     const cleanPus = pus.map((u) => ({
@@ -394,7 +412,7 @@ export async function pushAllProducts(): Promise<number> {
       factor_to_base: u.factor_to_base,
     }));
     const { error: uErr } = await supabase.from('product_units').upsert(cleanPus, { onConflict: 'id' });
-    if (uErr) console.error('[sync] pushProductUnits error:', uErr.message);
+    if (uErr) logPushError('[sync] pushProductUnits error:', uErr.message);
   }
   return prods.length;
 }
@@ -403,38 +421,262 @@ export async function pushStockBatches(): Promise<number> {
   const batches = await db.stock_batches.toArray();
   if (batches.length === 0) return 0;
   const supabase = getSupabase();
-  const { error } = await supabase.from('stock_batches').upsert(batches, { onConflict: 'id' });
+  const cleanBatches = batches.map((b) => ({
+    id: b.id,
+    product_id: b.product_id,
+    batch_no: b.batch_no ?? '',
+    expiry_date: b.expiry_date || null,
+    qty_remaining_base: b.qty_remaining_base,
+    buy_price: b.buy_price,
+    receipt_item_id: b.receipt_item_id || null,
+  }));
+  const { error } = await supabase.from('stock_batches').upsert(cleanBatches, { onConflict: 'id' });
   if (error) {
-    console.error('[sync] pushStockBatches error:', error.message);
+    logPushError('[sync] pushStockBatches error:', error.message);
     return 0;
   }
   return batches.length;
 }
 
-// ─────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // FULL SYNC: pull semua master + push semua pending
 // Dipanggil saat app pertama buka (online) atau saat koneksi pulih
-// ─────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export async function pushAllNow(): Promise<number> {
   let pushed = 0;
   try {
+    // Urutan WAJIB sesuai Foreign Key di Supabase:
+    // categories/units -> suppliers -> products -> receipts/receipt_items
+    // -> stock_batches (ref receipt_items) -> sales/sale_items -> stock_movements (ref stock_batches)
     await pushCategoriesAndUnits();
     await pushSuppliers();
     const pr = await pushAllProducts();
-    const sb = await pushStockBatches();
-    const mv = await pushStockMovements();
-    const sl = await pushSales();
     const rc = await pushReceipts();
-    pushed = pr + sb + mv + sl + rc;
-
-    if (pushed > 0) {
-      fetch('https://script.google.com/macros/s/AKfycbxjwyIUNzGZ7larexwguh9mUpFqsLdSVa5CDs_Rihz9frPyulCT3uTjFRIkOiGNva9h/exec', {
-        mode: 'no-cors',
-      }).catch(() => {});
-    }
+    const sb = await pushStockBatches();
+    const sl = await pushSales();
+    const mv = await pushStockMovements();
+    pushed = pr + rc + sb + sl + mv;
   } catch (err) {
     console.warn('[sync] pushAllNow error:', err);
+  }
+  return pushed;
+}
+
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// PENGGUNA: simpan nama penginput di tabel settings (key "user:<id>")
+// agar nama bisa terbaca di semua perangkat (bukan "Sistem")
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+export async function publishUser(user: { id: string; name: string; role: string }): Promise<void> {
+  try {
+    const supabase = getSupabase();
+    const { error } = await supabase.from('settings').upsert(
+      { key: `user:${user.id}`, value: JSON.stringify({ id: user.id, name: user.name, role: user.role }) },
+      { onConflict: 'key' }
+    );
+    if (error) console.warn('[sync] publishUser:', error.message);
+  } catch (err) {
+    console.warn('[sync] publishUser error:', err);
+  }
+}
+
+export async function pullUsers(): Promise<void> {
+  const supabase = getSupabase();
+  const { data, error } = await supabase.from('settings').select('key, value').like('key', 'user:%');
+  if (error || !data) return;
+  const parsed = data
+    .map((row: { key: string; value: string }) => {
+      try {
+        const u = JSON.parse(row.value);
+        return {
+          id: u.id,
+          name: u.name,
+          email: '',
+          role: u.role === 'owner' ? 'owner' : 'staff',
+          pin: '',
+          active: true,
+          created_at: new Date().toISOString(),
+        };
+      } catch {
+        return null;
+      }
+    })
+    .filter((u): u is NonNullable<typeof u> => !!u && !!u.id);
+  if (parsed.length > 0) await db.users.bulkPut(parsed as never);
+}
+
+
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// PEMULIHAN: receipt_items yang stoknya hilang (tanpa movement/batch)
+// ID deterministik (= id receipt_item) agar aman dijalankan di banyak perangkat
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+async function repairMissingStock(): Promise<void> {
+  const [items, movs, batches, receipts, prods] = await Promise.all([
+    db.receipt_items.toArray(),
+    db.stock_movements.toArray(),
+    db.stock_batches.toArray(),
+    db.receipts.toArray(),
+    db.products.toArray(),
+  ]);
+  if (items.length === 0) return;
+
+  const activeProducts = new Set(prods.filter((p) => p.active).map((p) => p.id));
+  const receiptMap = new Map(receipts.map((r) => [r.id, r]));
+  const movKeys = new Set(
+    movs.filter((m) => m.type === 'in' && m.ref_type === 'receipt').map((m) => `${m.ref_id}|${m.product_id}`)
+  );
+  const batchItems = new Set(batches.map((b) => b.receipt_item_id).filter(Boolean));
+  const batchIds = new Set(batches.map((b) => b.id));
+  const minAgeMs = 2 * 60 * 1000;
+
+  for (const item of items) {
+    const rc = receiptMap.get(item.receipt_id);
+    if (!rc || !activeProducts.has(item.product_id)) continue;
+    if (Date.now() - new Date(rc.received_at).getTime() < minAgeMs) continue;
+    if (movKeys.has(`${item.receipt_id}|${item.product_id}`)) continue;
+
+    if (!batchItems.has(item.id) && !batchIds.has(item.id)) {
+      await db.stock_batches.put({
+        id: item.id,
+        product_id: item.product_id,
+        batch_no: item.batch_no || `B-${item.id.slice(0, 5)}`,
+        expiry_date: item.expiry_date || undefined,
+        qty_remaining_base: item.qty_base,
+        buy_price: item.qty_base > 0 ? (item.qty * item.buy_price) / item.qty_base : item.buy_price,
+        receipt_item_id: item.id,
+      });
+    }
+    await db.stock_movements.put({
+      id: item.id,
+      product_id: item.product_id,
+      batch_id: item.id,
+      type: 'in',
+      qty_base: item.qty_base,
+      ref_type: 'receipt',
+      ref_id: item.receipt_id,
+      reason: `Penerimaan ${rc.invoice_no} (pemulihan stok)`,
+      created_by: rc.created_by,
+      created_at: rc.received_at,
+      synced: false,
+    });
+  }
+}
+
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// PELACAK PERUBAHAN LOKAL
+// Hanya data yang BENAR-BENAR diubah di perangkat ini yang dikirim ke Supabase.
+// Membuka aplikasi / menarik data TIDAK pernah mengirim ulang data lama.
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+const TRACKED_TABLES = [
+  'products', 'product_barcodes', 'product_units', 'categories', 'units', 'suppliers',
+  'receipts', 'receipt_items', 'stock_batches', 'stock_movements', 'sales', 'sale_items',
+] as const;
+
+const DELETE_ORDER = [
+  'sale_items', 'sales', 'stock_movements', 'stock_batches', 'receipt_items', 'receipts',
+  'product_units', 'product_barcodes', 'suppliers', 'categories', 'units',
+];
+
+const PENDING_DELETE_KEY = 'serbabaking_pending_deletes';
+
+let dirty = false;
+let dirtyVersion = 0;
+let isPulling = false;
+let flushing = false;
+let failCount = 0;
+let flushTimer: number | undefined;
+let hooked = false;
+
+function loadPendingDeletes(): Record<string, string[]> {
+  try {
+    return JSON.parse(localStorage.getItem(PENDING_DELETE_KEY) ?? '{}');
+  } catch {
+    return {};
+  }
+}
+
+function savePendingDeletes(p: Record<string, string[]>): void {
+  localStorage.setItem(PENDING_DELETE_KEY, JSON.stringify(p));
+}
+
+function markDirty(): void {
+  if (isPulling || suppressTracking > 0) return;
+  dirty = true;
+  dirtyVersion++;
+  window.clearTimeout(flushTimer);
+  flushTimer = window.setTimeout(() => {
+    fullSync({ push: true }).catch(() => { });
+  }, 400);
+}
+
+function setupTracking(): void {
+  if (hooked || typeof window === 'undefined') return;
+  hooked = true;
+  for (const name of TRACKED_TABLES) {
+    const table = db.table(name);
+    table.hook('creating', () => {
+      markDirty();
+    });
+    table.hook('updating', () => {
+      if (isPulling || suppressTracking > 0) return undefined;
+      markDirty();
+      return name === 'stock_movements' ? { synced: false } : undefined;
+    });
+    table.hook('deleting', (primKey: unknown) => {
+      if (isPulling || suppressTracking > 0) return;
+      const pending = loadPendingDeletes();
+      (pending[name] ??= []).push(String(primKey));
+      savePendingDeletes(pending);
+      markDirty();
+    });
+  }
+}
+setupTracking();
+
+async function processPendingDeletes(): Promise<boolean> {
+  const pending = loadPendingDeletes();
+  const supabase = getSupabase();
+  let ok = true;
+  for (const t of DELETE_ORDER) {
+    const ids = pending[t];
+    if (!ids || ids.length === 0) continue;
+    const { error } = await supabase.from(t).delete().in('id', ids);
+    if (error) {
+      logPushError(`[sync] pushDelete ${t} error:`, error.message);
+      ok = false;
+    } else {
+      delete pending[t];
+    }
+  }
+  savePendingDeletes(pending);
+  return ok;
+}
+
+async function flushPending(): Promise<number> {
+  flushing = true;
+  pushHadError = false;
+  const versionAtStart = dirtyVersion;
+  let pushed = 0;
+  try {
+    const deletesOk = await processPendingDeletes();
+    pushed = await pushAllNow();
+    if (!pushHadError && deletesOk) {
+      if (dirtyVersion === versionAtStart) dirty = false;
+      failCount = 0;
+    } else {
+      failCount++;
+      if (failCount >= 5) {
+        console.error('[sync] kirim data gagal 5x berturut-turut, berhenti mencoba.');
+        savePendingDeletes({});
+        dirty = false;
+        failCount = 0;
+      }
+    }
+  } finally {
+    flushing = false;
   }
   return pushed;
 }
@@ -442,131 +684,69 @@ export async function pushAllNow(): Promise<number> {
 export async function fullSync(options?: { push?: boolean }): Promise<{ pulled: string[]; pushed: number }> {
   const pulled: string[] = [];
   let pushed = 0;
+  if (flushing || isPulling) return { pulled, pushed };
 
   try {
-    if (options?.push) {
-      pushed = await pushAllNow();
+    if (options?.push || dirty) {
+      pushed = await flushPending();
+      // Jika kirim masih gagal, JANGAN menimpa data lokal dengan data server
+      if (dirty) return { pulled, pushed };
     }
 
-    await pullCategories(); pulled.push('categories');
-    await pullUnits();      pulled.push('units');
-    await pullProducts();   pulled.push('products');
-    await pullSuppliers();  pulled.push('suppliers');
-    await pullCustomers();  pulled.push('customers');
-    await pullStockBatches(); pulled.push('stock_batches');
-    await pullStockMovements(); pulled.push('stock_movements');
-    await pullSales();      pulled.push('sales');
-    await pullReceipts();   pulled.push('receipts');
+    isPulling = true;
+    try {
+      await pullCategories(); pulled.push('categories');
+      await pullUsers(); pulled.push('users');
+      await pullUnits(); pulled.push('units');
+      await pullProducts(); pulled.push('products');
+      await pullSuppliers(); pulled.push('suppliers');
+      await pullCustomers(); pulled.push('customers');
+      await pullStockBatches(); pulled.push('stock_batches');
+      await pullStockMovements(); pulled.push('stock_movements');
+      await pullSales(); pulled.push('sales');
+      await pullReceipts(); pulled.push('receipts');
+    } finally {
+      isPulling = false;
+    }
 
+    await repairMissingStock();
     window.dispatchEvent(new CustomEvent('serbabaking:synced'));
   } catch (err) {
+    isPulling = false;
     console.warn('[sync] fullSync error:', err);
   }
 
   return { pulled, pushed };
 }
 
-// ─────────────────────────────────────────────────────────────
-// REALTIME WEBSOCKET: Tangkap perubahan dari perangkat lain instan (< 0.5 detik)
-// ─────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// REALTIME WEBSOCKET: setiap perubahan di Supabase -> tarik data terbaru
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+const REALTIME_TABLES = [
+  'categories', 'units', 'products', 'product_barcodes', 'product_units', 'suppliers',
+  'receipts', 'receipt_items', 'stock_batches', 'stock_movements', 'sales', 'sale_items', 'settings',
+];
 
 export function subscribeRealtime(onUpdate?: () => void): () => void {
   const supabase = getSupabase();
-  const channel = supabase
-    .channel('db-realtime-sync')
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'categories' },
-      async (payload) => {
-        if (payload.eventType === 'DELETE') {
-          await db.categories.delete(payload.old.id);
-        } else {
-          await db.categories.put(payload.new as any);
-        }
-        onUpdate?.();
-      }
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'units' },
-      async (payload) => {
-        if (payload.eventType === 'DELETE') {
-          await db.units.delete(payload.old.id);
-        } else {
-          await db.units.put(payload.new as any);
-        }
-        onUpdate?.();
-      }
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'products' },
-      async (payload) => {
-        if (payload.eventType === 'DELETE') {
-          await db.products.delete(payload.old.id);
-        } else {
-          await db.products.put(payload.new as any);
-        }
-        onUpdate?.();
-      }
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'product_barcodes' },
-      async (payload) => {
-        if (payload.eventType === 'DELETE') {
-          await db.product_barcodes.delete(payload.old.id);
-        } else {
-          await db.product_barcodes.put(payload.new as any);
-        }
-        onUpdate?.();
-      }
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'stock_movements' },
-      async (payload) => {
-        if (payload.eventType !== 'DELETE') {
-          await db.stock_movements.put({ ...(payload.new as any), synced: true });
-        }
-        onUpdate?.();
-      }
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'stock_batches' },
-      async (payload) => {
-        if (payload.eventType === 'DELETE') {
-          await db.stock_batches.delete(payload.old.id);
-        } else {
-          await db.stock_batches.put(payload.new as any);
-        }
-        onUpdate?.();
-      }
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'sales' },
-      async (payload) => {
-        if (payload.eventType !== 'DELETE') {
-          await db.sales.put(payload.new as any);
-        }
-        onUpdate?.();
-      }
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'receipts' },
-      async (payload) => {
-        if (payload.eventType !== 'DELETE') {
-          await db.receipts.put(payload.new as any);
-        }
-        onUpdate?.();
-      }
-    )
-    .subscribe();
+  let timer: number | undefined;
+  const refresh = () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(async () => {
+      await fullSync();
+      onUpdate?.();
+    }, 300);
+  };
+
+  const channel = supabase.channel('db-realtime-sync');
+  for (const table of REALTIME_TABLES) {
+    channel.on('postgres_changes', { event: '*', schema: 'public', table }, refresh);
+  }
+  channel.subscribe();
 
   return () => {
+    window.clearTimeout(timer);
     supabase.removeChannel(channel);
   };
 }
