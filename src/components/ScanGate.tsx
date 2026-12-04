@@ -472,7 +472,7 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
       : [];
 
     return (
-      <div class="space-y-2.5">
+      <div class="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-20 bg-[#F4F5F7]/95 backdrop-blur-sm -mx-4 px-4 py-2 space-y-2.5">
         {/* Baris utama: Kiri = Cari / Auto-rekom nama barang, Kanan = Logo Scan Barcode */}
         <div class="flex items-center gap-2">
           <div class="relative flex-1">

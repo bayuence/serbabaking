@@ -3,6 +3,7 @@ import { db } from '../lib/db';
 import { formatDateTimeFull, formatQty, formatRupiah } from '../lib/format';
 import type { AuditLog, Product, Sale, StockMovement, Unit, User } from '../types/models';
 import { Icon } from '../components/Icon';
+import { Scanner } from '../components/Scanner';
 
 type RiwayatFilter = 'all' | 'sale' | 'in' | 'adjust' | 'admin';
 
@@ -21,7 +22,17 @@ export function RiwayatPage() {
   const [items, setItems] = useState<RiwayatItem[]>([]);
   const [filter, setFilter] = useState<RiwayatFilter>('all');
   const [search, setSearch] = useState('');
+  const [scanning, setScanning] = useState(false);
   const [loading, setLoading] = useState(true);
+
+  const handleScanBarcode = async (rawCode: string) => {
+    const code = rawCode.trim();
+    if (!code) return;
+    const bc = await db.product_barcodes.where('barcode').equals(code).first();
+    const prod = bc ? await db.products.get(bc.product_id) : undefined;
+    setSearch(prod?.name ?? code);
+    setScanning(false);
+  };
 
   const loadData = async () => {
     setLoading(true);
@@ -122,18 +133,40 @@ export function RiwayatPage() {
 
   return (
     <div className="space-y-4">
-      {/* Search */}
-      <div className="relative">
-        <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400">
-          <Icon name="search" className="w-4 h-4" />
-        </span>
-        <input
-          type="text"
-          value={search}
-          onInput={(e) => setSearch((e.target as HTMLInputElement).value)}
-          placeholder="Cari barang, faktur, atau nama pelaku..."
-          className="w-full min-h-[44px] pl-10 pr-3 rounded-2xl bg-white border border-stone-200 text-sm shadow-[0_1px_3px_rgba(0,0,0,0.05)] focus:outline-none focus:border-amber-600"
-        />
+      {/* Search + Barcode Scan */}
+      <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-20 bg-[#F4F5F7]/95 backdrop-blur-sm -mx-4 px-4 py-2 space-y-2.5">
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400">
+              <Icon name="search" className="w-4 h-4" />
+            </span>
+            <input
+              type="search"
+              value={search}
+              onInput={(e) => setSearch((e.target as HTMLInputElement).value)}
+              placeholder="Cari barang, faktur, pelaku, atau scan barcode..."
+              className="w-full min-h-[50px] pl-10 pr-3 rounded-2xl bg-white border border-stone-200 text-sm font-medium text-stone-900 shadow-sm focus:outline-none focus:border-amber-600 focus:ring-2 focus:ring-amber-100"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => setScanning((v) => !v)}
+            aria-label="Scan Barcode"
+            title="Scan Barcode"
+            className={`w-[54px] h-[50px] rounded-2xl flex items-center justify-center shrink-0 cursor-pointer transition active:scale-95 shadow-sm ${
+              scanning ? 'bg-rose-600 text-white' : 'text-white'
+            }`}
+            style={scanning ? undefined : { background: 'linear-gradient(135deg,#92400e,#b45309)' }}
+          >
+            <Icon name={scanning ? 'close' : 'barcode'} className="w-6 h-6" />
+          </button>
+        </div>
+
+        {scanning && (
+          <div className="bg-white rounded-2xl border border-stone-200 shadow-sm p-3">
+            <Scanner onScan={handleScanBarcode} placeholder="Scan barcode untuk filter riwayat barang..." />
+          </div>
+        )}
       </div>
 
       {/* Filter Chips */}

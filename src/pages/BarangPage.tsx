@@ -288,53 +288,48 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
 
   return (
     <div className="space-y-4">
-      {/* Scan-to-Find */}
-      {scanningBarang ? (
-        <div className="bg-white rounded-2xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.06)] space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="text-sm font-bold text-stone-900">Scan Barcode Barang</div>
-            <button
-              type="button"
-              onClick={() => setScanningBarang(false)}
-              className="text-xs font-semibold text-stone-500 px-2.5 py-1 rounded-lg bg-stone-100 cursor-pointer"
-            >
-              Tutup
-            </button>
+      {/* Toolbar: Kiri Cari, Kanan Logo Scan Barcode (+ Tambah jika Admin) */}
+      <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-20 bg-[#F4F5F7]/95 backdrop-blur-sm -mx-4 px-4 py-2 space-y-2.5">
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400">
+              <Icon name="search" className="w-4 h-4" />
+            </span>
+            <input
+              type="search" value={search}
+              onInput={(e) => setSearch((e.target as HTMLInputElement).value)}
+              placeholder="Cari nama, SKU, barcode..."
+              className="w-full min-h-[50px] pl-10 pr-3 rounded-2xl bg-white border border-stone-200 text-sm font-medium text-stone-900 shadow-sm focus:outline-none focus:border-amber-600 focus:ring-2 focus:ring-amber-100"
+            />
           </div>
-          <Scanner onScan={handleScanBarang} placeholder="Ketik atau scan barcode / SKU..." />
-        </div>
-      ) : (
-        <button
-          type="button"
-          onClick={() => setScanningBarang(true)}
-          className="w-full min-h-[46px] rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.99] cursor-pointer transition"
-        >
-          <Icon name="barcode" className="w-5 h-5" />
-          <span>Scan Barcode untuk Cari / Edit Barang</span>
-        </button>
-      )}
-
-      {/* Toolbar */}
-      <div className="flex gap-2">
-        <div className="relative flex-1">
-          <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400">
-            <Icon name="search" className="w-4 h-4" />
-          </span>
-          <input
-            type="text" value={search}
-            onInput={(e) => setSearch((e.target as HTMLInputElement).value)}
-            placeholder="Cari nama, SKU, barcode..."
-            className="w-full min-h-[44px] pl-10 pr-3 rounded-2xl bg-white border border-stone-200 text-sm shadow-[0_1px_3px_rgba(0,0,0,0.05)] focus:outline-none focus:border-amber-600"
-          />
-        </div>
-        {canCrud && (
           <button
-            type="button" onClick={openCreate}
-            className="min-h-[44px] px-4 rounded-2xl bg-amber-700 text-white font-bold text-sm flex items-center gap-1.5 shadow-sm active:scale-95 cursor-pointer transition"
+            type="button"
+            onClick={() => setScanningBarang((v) => !v)}
+            aria-label="Scan Barcode"
+            title="Scan Barcode"
+            className={`w-[54px] h-[50px] rounded-2xl flex items-center justify-center shrink-0 cursor-pointer transition active:scale-95 shadow-sm ${
+              scanningBarang ? 'bg-rose-600 text-white' : 'text-white'
+            }`}
+            style={scanningBarang ? undefined : { background: 'linear-gradient(135deg,#92400e,#b45309)' }}
           >
-            <Icon name="plus" className="w-4 h-4" />
-            <span>Tambah</span>
+            <Icon name={scanningBarang ? 'close' : 'barcode'} className="w-6 h-6" />
           </button>
+          {canCrud && (
+            <button
+              type="button" onClick={openCreate}
+              className="h-[50px] px-3.5 rounded-2xl bg-amber-700 text-white font-bold text-sm flex items-center gap-1.5 shadow-sm active:scale-95 cursor-pointer transition shrink-0"
+            >
+              <Icon name="plus" className="w-4 h-4" />
+              <span>Tambah</span>
+            </button>
+          )}
+        </div>
+
+        {/* Scanner Barcode (tampil saat logo scan di kanan ditekan) */}
+        {scanningBarang && (
+          <div className="bg-white rounded-2xl border border-stone-200 shadow-sm p-3">
+            <Scanner onScan={handleScanBarang} placeholder="Ketik atau scan barcode / SKU..." />
+          </div>
         )}
       </div>
 

@@ -257,49 +257,43 @@ export function KasirPage({ user }: KasirPageProps) {
         </div>
       )}
 
-      {/* Scanner & Search Card */}
-      <div class="bg-white rounded-2xl shadow-[0_1px_3px_rgba(0,0,0,0.05)] border border-stone-100 p-3.5 space-y-2.5">
-
-        {/* Scan button */}
-        {!scanning ? (
-          <button
-            type="button"
-            onClick={() => setScanning(true)}
-            class="w-full h-[52px] rounded-2xl font-bold text-sm text-white flex items-center justify-center gap-2 transition active:scale-[0.98]"
-            style={{ background: 'linear-gradient(135deg,#92400e,#b45309)', boxShadow: '0 4px 14px rgba(180,83,9,0.3)' }}
-          >
-            <Icon name="barcode" className="w-5 h-5" />
-            Scan Barcode untuk Jual
-          </button>
-        ) : (
-          <div>
-            <div class="flex items-center justify-between mb-2">
-              <span class="font-bold text-sm text-stone-800">Scan Barcode</span>
-              <button type="button" onClick={() => setScanning(false)}
-                class="text-xs text-stone-500 font-semibold px-3 py-1.5 rounded-xl bg-stone-100 cursor-pointer">Tutup</button>
-            </div>
-            <Scanner onScan={handleScan} placeholder="Scan barcode barang yang akan dijual..." />
-          </div>
-        )}
-
-        {/* Search manual */}
+      {/* Baris utama: Kiri = Cari barang / ketik barcode, Kanan = Logo Scan Barcode */}
+      <div class="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-20 bg-[#F4F5F7]/95 backdrop-blur-sm -mx-4 px-4 py-2 space-y-2.5">
         <div class="relative">
-          <span class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400">
-            <Icon name="search" className="w-4 h-4" />
-          </span>
-          <input
-            type="text" value={searchQuery}
-            onInput={(e) => setSearchQuery((e.target as HTMLInputElement).value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && searchQuery.trim()) {
-                e.preventDefault();
-                handleScan(searchQuery.trim());
-                setSearchQuery('');
-              }
-            }}
-            placeholder="Cari nama barang, SKU, atau ketik/scan barcode..."
-            class="w-full min-h-[44px] pl-10 pr-3 rounded-xl bg-stone-50 border border-stone-200 text-sm focus:bg-white focus:outline-none focus:border-amber-600"
-          />
+          <div class="flex items-center gap-2">
+            <div class="relative flex-1">
+              <span class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400">
+                <Icon name="search" className="w-4 h-4" />
+              </span>
+              <input
+                type="search"
+                value={searchQuery}
+                onInput={(e) => setSearchQuery((e.target as HTMLInputElement).value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && searchQuery.trim()) {
+                    e.preventDefault();
+                    handleScan(searchQuery.trim());
+                    setSearchQuery('');
+                  }
+                }}
+                placeholder="Cari nama barang, SKU, atau ketik/scan barcode..."
+                class="w-full min-h-[50px] pl-10 pr-3 rounded-2xl bg-white border border-stone-200 shadow-sm text-sm font-medium text-stone-900 placeholder:text-stone-400 focus:outline-none focus:border-amber-600 focus:ring-2 focus:ring-amber-100"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setScanning((v) => !v)}
+              aria-label="Scan Barcode"
+              title="Scan Barcode"
+              class={`w-[54px] h-[50px] rounded-2xl flex items-center justify-center shrink-0 cursor-pointer transition active:scale-95 shadow-sm ${
+                scanning ? 'bg-rose-600 text-white' : 'text-white'
+              }`}
+              style={scanning ? undefined : { background: 'linear-gradient(135deg,#92400e,#b45309)' }}
+            >
+              <Icon name={scanning ? 'close' : 'barcode'} className="w-6 h-6" />
+            </button>
+          </div>
+
           {searchResults.length > 0 && (
             <div class="absolute z-20 left-0 right-0 mt-1.5 bg-white border border-stone-200 rounded-2xl shadow-xl divide-y divide-stone-100 max-h-72 overflow-y-auto">
               {searchResults.map((p) => {
@@ -345,6 +339,13 @@ export function KasirPage({ user }: KasirPageProps) {
             </div>
           )}
         </div>
+
+        {/* Scanner Barcode (tampil saat logo scan di kanan ditekan) */}
+        {scanning && (
+          <div class="bg-white rounded-2xl border border-stone-200 shadow-sm p-3">
+            <Scanner onScan={handleScan} placeholder="Scan barcode barang yang akan dijual..." />
+          </div>
+        )}
       </div>
 
       {/* Pelanggan Selector (bisa diketik) */}
