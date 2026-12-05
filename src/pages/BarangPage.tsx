@@ -84,6 +84,9 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
         unresolvedLosses.add(m.product_id);
       }
     }
+    p.sort((a, b) =>
+      a.name.trim().localeCompare(b.name.trim(), 'id', { sensitivity: 'base', numeric: true })
+    );
     setProducts(p); setBarcodes(b); setCategories(c); setUnits(u); setStockMap(s); setBatches(sb); setUsers(us); setProductUnits(pu); setLastMoveMap(latestMoves); setUnresolvedLossIds(unresolvedLosses);
   };
 
