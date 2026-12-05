@@ -553,6 +553,7 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
         {showScanner && (
           <div class="bg-white rounded-2xl border border-stone-200 shadow-sm p-3">
             <Scanner
+              autoStartCamera
               onScan={handleScan}
               placeholder="Arahkan kamera atau gunakan scanner barcode"
             />

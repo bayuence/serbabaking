@@ -329,7 +329,7 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
         {/* Scanner Barcode (tampil saat logo scan di kanan ditekan) */}
         {scanningBarang && (
           <div className="bg-white rounded-2xl border border-stone-200 shadow-sm p-3">
-            <Scanner onScan={handleScanBarang} placeholder="Ketik atau scan barcode / SKU..." />
+            <Scanner autoStartCamera onScan={handleScanBarang} placeholder="Ketik atau scan barcode / SKU..." />
           </div>
         )}
       </div>

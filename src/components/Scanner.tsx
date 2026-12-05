@@ -6,6 +6,7 @@ interface ScannerProps {
   onScan: (barcode: string) => void;
   placeholder?: string;
   feedback?: { type: 'success' | 'error'; message: string } | null;
+  autoStartCamera?: boolean;
 }
 
 interface BarcodeDetectorLike {
@@ -67,9 +68,10 @@ export function Scanner({
   onScan,
   placeholder = 'Scan barcode atau ketik kode lalu Enter...',
   feedback,
+  autoStartCamera = false,
 }: ScannerProps) {
   const [code, setCode] = useState('');
-  const [cameraActive, setCameraActive] = useState(false);
+  const [cameraActive, setCameraActive] = useState(autoStartCamera);
   const [cameraError, setCameraError] = useState('');
   const [torchSupported, setTorchSupported] = useState(false);
   const [torchOn, setTorchOn] = useState(false);

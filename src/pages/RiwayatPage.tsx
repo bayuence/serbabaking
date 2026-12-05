@@ -164,7 +164,7 @@ export function RiwayatPage() {
 
         {scanning && (
           <div className="bg-white rounded-2xl border border-stone-200 shadow-sm p-3">
-            <Scanner onScan={handleScanBarcode} placeholder="Scan barcode untuk filter riwayat barang..." />
+            <Scanner autoStartCamera onScan={handleScanBarcode} placeholder="Scan barcode untuk filter riwayat barang..." />
           </div>
         )}
       </div>

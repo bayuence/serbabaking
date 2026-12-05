@@ -559,7 +559,7 @@ export function KeluarPage({ user }: KeluarPageProps) {
 
           {scanning && (
             <div class="rounded-2xl border border-stone-200 bg-stone-50 p-2.5">
-              <Scanner onScan={handleScan} placeholder="Scan barcode barang yang keluar..." />
+              <Scanner autoStartCamera onScan={handleScan} placeholder="Scan barcode barang yang keluar..." />
             </div>
           )}
         </div>
