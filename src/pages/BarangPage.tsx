@@ -14,7 +14,7 @@ interface BarangPageProps {
   adminMode?: boolean;
 }
 
-type FilterMode = 'all' | 'low' | 'expiry' | 'zero';
+type FilterMode = 'all' | 'low' | 'expiry' | 'zero' | 'unpriced';
 
 export function BarangPage({ user, adminMode = false }: BarangPageProps) {
   const owner = isOwner(user);
@@ -258,6 +258,7 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
     const qty = stockMap[p.id] ?? 0;
     if (filter === 'low' && qty > p.min_stock) return false;
     if (filter === 'zero' && qty > 0) return false;
+    if (filter === 'unpriced' && p.sell_price > 0) return false;
     if (filter === 'expiry') {
       const hasExp = batches.some((b) => {
         if (b.product_id !== p.id || !b.expiry_date) return false;
@@ -275,7 +276,7 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
   });
 
   const FILTERS: Array<[FilterMode, string]> = [
-    ['all', 'Semua'], ['low', 'Menipis'], ['expiry', 'Kadaluarsa'], ['zero', 'Kosong'],
+    ['all', 'Semua'], ['unpriced', 'Belum Ada Harga'], ['low', 'Menipis'], ['expiry', 'Kadaluarsa'], ['zero', 'Kosong'],
   ];
 
   const handleScanBarang = (code: string) => {
@@ -389,6 +390,11 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
                       <div className="text-[11px] text-stone-500 mt-0.5">
                         {p.sku}{p.brand ? ` | ${p.brand}` : ''} | {catMap.get(p.category_id)?.name ?? '-'}
                       </div>
+                      {p.sell_price <= 0 && (
+                        <span className="inline-block mt-1 text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">
+                          Harga Belum Diatur
+                        </span>
+                      )}
                     </div>
                     <div className="text-right shrink-0">
                       <span className={`px-2.5 py-1 rounded-full text-xs font-bold inline-block ${

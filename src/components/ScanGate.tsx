@@ -122,6 +122,11 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
   // Form produk baru
   const [newName, setNewName] = useState('');
   const [newCatId, setNewCatId] = useState('');
+  const [productType, setProductType] = useState<'satuan' | 'dus' | 'curah'>('dus');
+  const [buyPriceMode, setBuyPriceMode] = useState<'total' | 'per_unit'>('total');
+  const [totalBuyInput, setTotalBuyInput] = useState('');
+  const [curahKgPerPack, setCurahKgPerPack] = useState('50');
+  const [curahBaseType, setCurahBaseType] = useState<'gram' | 'ml'>('gram');
   const [newPackagingKey, setNewPackagingKey] = useState('dus');
   const [newBaseUnitKey, setNewBaseUnitKey] = useState('eceran');
   const [newFactor, setNewFactor] = useState('24');
@@ -218,6 +223,11 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
       // TIDAK DIKENAL -> reset form dan langsung ke form pendaftaran lengkap
       setNewName('');
       setSimilarProducts([]);
+      setProductType('dus');
+      setBuyPriceMode('total');
+      setTotalBuyInput('');
+      setCurahKgPerPack('50');
+      setCurahBaseType('gram');
       setNewPackagingKey('dus');
       setNewBaseUnitKey('eceran');
       setNewFactor('24');
@@ -274,31 +284,67 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
   const handleSaveNewProduct = async (skipPriceCheck = false) => {
     if (!newName.trim() || !newCatId) return;
 
-    const packOpt = PACKAGING_OPTIONS.find((p) => p.key === newPackagingKey)!;
-    const factor = packOpt.needsConversion ? (parseFloat(newFactor) || 1) : 1;
+    const qtyNum = Math.max(0.001, parseFloat(newQty) || 1);
+    const totalNotaNum = parseRibuan(totalBuyInput);
 
-    // Tentukan unit dasar berdasarkan pilihan
-    const baseUnitName = packagingKeyToUnitName(newBaseUnitKey);
+    let factor = 1;
+    let baseUnitName = packagingKeyToUnitName(newBaseUnitKey);
+    let pkgUnitName = baseUnitName;
+    let needsBulk = false;
+    let buyPricePerPack = 0;
+    let buyPricePerUnit = 0;
+    let sellPricePerPack = 0;
+    let sellPricePerUnit = 0;
+
+    if (productType === 'satuan') {
+      factor = 1;
+      baseUnitName = packagingKeyToUnitName(newBaseUnitKey);
+      pkgUnitName = baseUnitName;
+      needsBulk = false;
+      buyPricePerUnit = buyPriceMode === 'total'
+        ? (qtyNum > 0 ? Math.round(totalNotaNum / qtyNum) : 0)
+        : parseRibuan(newBuyPriceUnit);
+      sellPricePerUnit = parseRibuan(newSellPriceUnit);
+    } else if (productType === 'dus') {
+      const packOpt = PACKAGING_OPTIONS.find((p) => p.key === newPackagingKey) ?? PACKAGING_OPTIONS[5];
+      factor = Math.max(1, parseFloat(newFactor) || 1);
+      baseUnitName = packagingKeyToUnitName(newBaseUnitKey);
+      pkgUnitName = packagingKeyToUnitName(packOpt.key);
+      needsBulk = factor > 1;
+      buyPricePerPack = buyPriceMode === 'total'
+        ? (qtyNum > 0 ? Math.round(totalNotaNum / qtyNum) : 0)
+        : parseRibuan(newBuyPricePack);
+      buyPricePerUnit = parseRibuan(newBuyPriceUnit) || (factor > 0 ? Math.round(buyPricePerPack / factor) : buyPricePerPack);
+      sellPricePerPack = parseRibuan(newSellPricePack);
+      sellPricePerUnit = parseRibuan(newSellPriceUnit);
+    } else {
+      // Curah / Timbangan (Karung/Kg/Liter -> gram/ml)
+      const kgOrLPerPack = newPackagingKey === 'karung' ? Math.max(0.1, parseFloat(curahKgPerPack) || 50) : 1;
+      factor = Math.round(kgOrLPerPack * 1000);
+      baseUnitName = curahBaseType;
+      pkgUnitName = newPackagingKey === 'karung' ? 'karung' : (curahBaseType === 'ml' ? 'liter' : 'kg');
+      needsBulk = true;
+      buyPricePerPack = buyPriceMode === 'total'
+        ? (qtyNum > 0 ? Math.round(totalNotaNum / qtyNum) : 0)
+        : parseRibuan(newBuyPricePack);
+      buyPricePerUnit = factor > 0 ? Math.round(buyPricePerPack / factor) : 0;
+      sellPricePerPack = parseRibuan(newSellPricePack);
+      // User inputs Harga Jual per 1 Kg / 1 Liter in newSellPriceUnit -> convert to per gram/ml
+      const sellPerKgOrL = parseRibuan(newSellPriceUnit);
+      sellPricePerUnit = sellPerKgOrL > 0 ? Math.round(sellPerKgOrL / 1000) : 0;
+    }
+
     const baseUnit = await getOrCreateUnit(baseUnitName);
-
-    // Tentukan unit kemasan
-    const pkgUnitName = packOpt.needsConversion ? packagingKeyToUnitName(newPackagingKey) : baseUnitName;
-    const pkgUnit = packOpt.needsConversion ? await getOrCreateUnit(pkgUnitName) : baseUnit;
+    const pkgUnit = needsBulk ? await getOrCreateUnit(pkgUnitName) : baseUnit;
 
     const sku = 'SBM-' + Date.now().toString().slice(-6);
     const productId = newId();
 
-    const sellPricePerUnit = parseRibuan(newSellPriceUnit);
-    const buyPricePerPack = parseRibuan(newBuyPricePack);
-    const sellPricePerPack = parseRibuan(newSellPricePack);
-    // HPP eceran diinput manual, atau jika kosong dihitung dari HPP dus / isi
-    const buyPricePerUnit = parseRibuan(newBuyPriceUnit) || (factor > 0 ? Math.round(buyPricePerPack / factor) : buyPricePerPack);
-
     // Aturan harga: tidak boleh menjual di bawah harga beli (kecuali Atur Nanti)
-    if (!skipPriceCheck && packOpt.needsConversion && buyPricePerPack > 0 && sellPricePerPack > 0 && sellPricePerPack < buyPricePerPack) {
+    if (!skipPriceCheck && needsBulk && buyPricePerPack > 0 && sellPricePerPack > 0 && sellPricePerPack < buyPricePerPack) {
       return;
     }
-    if (buyPricePerUnit > 0 && sellPricePerUnit > 0 && sellPricePerUnit < buyPricePerUnit) {
+    if (!skipPriceCheck && buyPricePerUnit > 0 && sellPricePerUnit > 0 && sellPricePerUnit < buyPricePerUnit) {
       return;
     }
 
@@ -337,7 +383,7 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
     const newBarcodesToAdd = [primaryBarcode];
 
     // 2. Jika kemasan besar dan diinput barcode satuan, simpan juga barcode satuannya!
-    if (packOpt.needsConversion && newUnitBarcode.trim() && newUnitBarcode.trim() !== scannedCode) {
+    if (needsBulk && newUnitBarcode.trim() && newUnitBarcode.trim() !== scannedCode) {
       const unitBarcode: ProductBarcode = {
         id: newId(),
         product_id: productId,
@@ -368,10 +414,10 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
       barcode: scannedCode,
       unitId: pkgUnit.id,
       factorToBase: factor,
-      qty: parseFloat(newQty) || 1,
+      qty: qtyNum,
       buyPrice: buyPricePerUnit,
-      buyPricePack: packOpt.needsConversion ? buyPricePerPack : undefined,
-      sellPricePack: packOpt.needsConversion ? sellPricePerPack : undefined,
+      buyPricePack: needsBulk ? buyPricePerPack : undefined,
+      sellPricePack: needsBulk ? sellPricePerPack : undefined,
       batchNo: newBatchNo,
       expiryDate: newExpiry,
       isNew: true,
@@ -721,88 +767,53 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
     );
   }
 
-  // ── STEP: unknown-new (form produk baru lengkap dalam 1 pop-up) ─────────────
+  // ── STEP: unknown-new (form produk baru pintar: 3 tipe + auto HPP) ──────────
   if (step === 'unknown-new') {
-    const packOpt = PACKAGING_OPTIONS.find((p) => p.key === newPackagingKey)!;
-    const baseUnitLabel = packagingKeyToUnitName(newBaseUnitKey);
-    const factorNum = parseFloat(newFactor) || 1;
-    const buyPackNum = parseRibuan(newBuyPricePack);
-    const sellPackNum = parseRibuan(newSellPricePack);
-    const effectiveBuyUnit = parseRibuan(newBuyPriceUnit) || (packOpt.needsConversion && factorNum > 0 ? Math.round(buyPackNum / factorNum) : 0);
-    const sellUnitNum = parseRibuan(newSellPriceUnit);
+    const qtyNum = Math.max(0.001, parseFloat(newQty) || 1);
+    const totalNotaNum = parseRibuan(totalBuyInput);
+    const baseUnitLabel = productType === 'curah' ? curahBaseType : packagingKeyToUnitName(newBaseUnitKey);
 
-    const packPriceInvalid = packOpt.needsConversion && buyPackNum > 0 && sellPackNum > 0 && sellPackNum < buyPackNum;
-    const unitPriceInvalid = effectiveBuyUnit > 0 && sellUnitNum > 0 && sellUnitNum < effectiveBuyUnit;
+    const factorNum =
+      productType === 'satuan'
+        ? 1
+        : productType === 'dus'
+        ? Math.max(1, parseFloat(newFactor) || 1)
+        : (newPackagingKey === 'karung' ? Math.max(0.1, parseFloat(curahKgPerPack) || 50) : 1) * 1000;
+
+    const packLabel =
+      productType === 'satuan'
+        ? baseUnitLabel
+        : productType === 'dus'
+        ? (PACKAGING_OPTIONS.find((p) => p.key === newPackagingKey)?.label ?? 'Dus')
+        : newPackagingKey === 'karung'
+        ? 'Karung / Sak'
+        : curahBaseType === 'ml'
+        ? 'Liter'
+        : 'Kilogram (Kg)';
+
+    const buyPackNum =
+      productType === 'satuan'
+        ? 0
+        : buyPriceMode === 'total'
+        ? Math.round(totalNotaNum / qtyNum)
+        : parseRibuan(newBuyPricePack);
+
+    const effectiveBuyUnit =
+      productType === 'satuan'
+        ? (buyPriceMode === 'total' ? Math.round(totalNotaNum / qtyNum) : parseRibuan(newBuyPriceUnit))
+        : (parseRibuan(newBuyPriceUnit) || (factorNum > 0 ? Math.round(buyPackNum / factorNum) : 0));
+
+    const sellPackNum = parseRibuan(newSellPricePack);
+    const sellUnitNum = parseRibuan(newSellPriceUnit);
+    const effectiveSellUnitForCheck = productType === 'curah' ? Math.round(sellUnitNum / 1000) : sellUnitNum;
+
+    const packPriceInvalid = productType !== 'satuan' && buyPackNum > 0 && sellPackNum > 0 && sellPackNum < buyPackNum;
+    const unitPriceInvalid = effectiveBuyUnit > 0 && effectiveSellUnitForCheck > 0 && effectiveSellUnitForCheck < effectiveBuyUnit;
     const hasPriceError = packPriceInvalid || unitPriceInvalid;
 
-    const eceranSection = (
-      <div class={packOpt.needsConversion ? 'border-t border-amber-200 pt-3.5 space-y-3' : 'rounded-2xl bg-stone-50 border border-stone-200 p-3.5 space-y-3'}>
-        <div class="text-xs font-bold text-stone-800">
-          Satuan Terkecil &amp; Harga Eceran ({baseUnitLabel})
-        </div>
-
-        <div>
-          <label class={labelCls}>Pilih Satuan Terkecil</label>
-          <select class={inputCls} value={newBaseUnitKey} onChange={(e) => setNewBaseUnitKey((e.target as HTMLSelectElement).value)}>
-            {PACKAGING_OPTIONS.filter((p) => !p.needsConversion).map((p) => (
-              <option key={p.key} value={p.key}>{p.label} — {p.hint}</option>
-            ))}
-          </select>
-        </div>
-
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class={labelCls}>HPP / Beli per {baseUnitLabel} (Rp)</label>
-            <input
-              class={`${inputCls} font-bold text-stone-800`}
-              type="text"
-              inputMode="numeric"
-              value={newBuyPriceUnit}
-              placeholder="0"
-              onInput={(e) => {
-                const raw = (e.target as HTMLInputElement).value;
-                const num = parseRibuan(raw);
-                setNewBuyPriceUnit(num ? formatRibuan(num) : '');
-              }}
-            />
-          </div>
-          <div>
-            <label class={labelCls}>
-              Harga Jual per {baseUnitLabel} (Rp) <span class="text-rose-500">*</span>
-            </label>
-            <input
-              class={`${inputCls} font-bold ${unitPriceInvalid ? 'border-rose-500 text-rose-700 bg-rose-50' : 'text-amber-800'}`}
-              type="text"
-              inputMode="numeric"
-              value={newSellPriceUnit}
-              placeholder="0"
-              onInput={(e) => {
-                const raw = (e.target as HTMLInputElement).value;
-                const num = parseRibuan(raw);
-                setNewSellPriceUnit(num ? formatRibuan(num) : '');
-              }}
-            />
-          </div>
-        </div>
-
-        {unitPriceInvalid && (
-          <div class="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700">
-            Harga jual per {baseUnitLabel} tidak boleh di bawah harga beli (Rp {formatRibuan(effectiveBuyUnit)}).
-          </div>
-        )}
-
-        <div>
-          <label class={labelCls}>Stok Minimum Peringatan</label>
-          <input
-            class={inputCls}
-            type="number"
-            inputMode="numeric"
-            value={newMinStock}
-            onInput={(e) => setNewMinStock((e.target as HTMLInputElement).value)}
-          />
-        </div>
-      </div>
-    );
+    const curahBuyPerKgOrL = productType === 'curah'
+      ? Math.round(buyPackNum / (newPackagingKey === 'karung' ? Math.max(0.1, parseFloat(curahKgPerPack) || 50) : 1))
+      : 0;
 
     return (
       <div class="flex flex-col gap-4 pb-6">
@@ -814,7 +825,7 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
           <p class="text-xs text-amber-800 font-medium">Lengkapi data produk baru, atau hubungkan ke barang gudang yang sudah ada.</p>
         </div>
 
-        {/* Hubungkan langsung ke barang gudang yang sudah ada (misal barcode satuan dari produk dus) */}
+        {/* Hubungkan ke barang gudang yang sudah ada */}
         {products.length > 0 && (
           <div class="rounded-2xl border border-stone-200 bg-stone-50 p-3 space-y-1.5">
             <label class="block text-[11px] font-bold text-stone-700">
@@ -844,24 +855,23 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
           </div>
         )}
 
-        {/* 1. Merek / Nama Barang (opsi pertama) */}
+        {/* 1. Merek / Nama Barang * */}
         <div>
-          <label class={labelCls}>Merek / Nama Barang</label>
+          <label class={labelCls}>Merek / Nama Barang <span class="text-rose-600">*</span></label>
           <input
             ref={nameInputRef}
             class={inputCls}
             type="text"
-            placeholder="Contoh: Tepung Terigu Bogasari Segitiga Biru 1kg"
+            placeholder="Contoh: Gula Pasir Gulaku / Tepung Bogasari / Loyang 20cm"
             value={newName}
             onInput={(e) => handleNewNameChange((e.target as HTMLInputElement).value)}
             autoComplete="off"
           />
         </div>
 
-        {/* Peringatan produk mirip (anti-duplikasi) */}
         {similarProducts.length > 0 && (
           <div class="rounded-2xl border border-rose-200 bg-rose-50 p-3 flex flex-col gap-2">
-            <p class="text-xs font-bold text-rose-700">Produk dengan nama serupa sudah ada. Apakah barcode ini kemasan lain dari produk berikut?</p>
+            <p class="text-xs font-bold text-rose-700">Produk serupa sudah ada. Ketuk jika ingin digabung:</p>
             {similarProducts.map((sp) => (
               <button
                 key={sp.id}
@@ -879,51 +889,48 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
                 <div class="text-xs text-stone-500 mt-0.5">
                   {categories.find((c) => c.id === sp.category_id)?.name ?? '-'} &bull; Satuan: {unitMap.get(sp.base_unit_id)?.name ?? '-'}
                 </div>
-                <div class="text-[10px] text-rose-600 font-bold mt-1">Ketuk untuk menambah barcode ke produk ini</div>
               </button>
             ))}
-            <p class="text-[10px] text-stone-500 mt-1">Atau abaikan jika ini memang produk berbeda.</p>
           </div>
         )}
 
-        {/* 2. Kategori * */}
-        <div>
-          <label class={labelCls}>Kategori <span class="text-rose-600">*</span></label>
-          {categories.length === 0 ? (
-            <div class="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs font-semibold text-amber-800">
-              Belum ada kategori. Silakan atur kategori terlebih dahulu di menu <strong>Kelola Kategori &amp; Satuan</strong>.
-            </div>
-          ) : (
-            <select class={inputCls} value={newCatId} onChange={(e) => setNewCatId((e.target as HTMLSelectElement).value)}>
-              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          )}
+        {/* 2. Kategori * & 3. Supplier * */}
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class={labelCls}>Kategori <span class="text-rose-600">*</span></label>
+            {categories.length === 0 ? (
+              <div class="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs font-semibold text-amber-800">
+                Atur kategori di <strong>Kelola Kategori &amp; Satuan</strong>.
+              </div>
+            ) : (
+              <select class={inputCls} value={newCatId} onChange={(e) => setNewCatId((e.target as HTMLSelectElement).value)}>
+                {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            )}
+          </div>
+
+          <div>
+            <label class={labelCls}>Nama Supplier <span class="text-rose-600">*</span></label>
+            {suppliers.length === 0 ? (
+              <div class="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs font-semibold text-amber-800">
+                Tambah di <strong>Gudang &rarr; Supplier</strong>.
+              </div>
+            ) : (
+              <select
+                class={inputCls}
+                value={selectedSupplierId}
+                onChange={(e) => setSelectedSupplierId((e.target as HTMLSelectElement).value)}
+              >
+                <option value="">— Pilih Supplier —</option>
+                {suppliers.map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </select>
+            )}
+          </div>
         </div>
 
-        {/* 3. Nama Supplier * */}
-        <div>
-          <label class={labelCls}>Nama Supplier <span class="text-rose-600">*</span></label>
-          {suppliers.length === 0 ? (
-            <div class="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs font-semibold text-amber-800">
-              Belum ada supplier. Silakan tambah di menu <strong>Gudang &rarr; Supplier</strong>.
-            </div>
-          ) : (
-            <select
-              class={inputCls}
-              value={selectedSupplierId}
-              onChange={(e) => setSelectedSupplierId((e.target as HTMLSelectElement).value)}
-            >
-              <option value="">— Pilih Supplier —</option>
-              {suppliers.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}{s.phone ? ` (${s.phone})` : ''}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-
-        {/* 4. Tujuan Masuk: Gudang atau Display / Rak */}
+        {/* 4. Tujuan Masuk: Gudang atau Display */}
         <div>
           <label class={labelCls}>Tujuan Masuk Barang</label>
           <div class="grid grid-cols-2 gap-2">
@@ -931,9 +938,7 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
               type="button"
               onClick={() => setLocation('gudang')}
               class={`min-h-[42px] rounded-xl font-bold text-xs border transition cursor-pointer ${
-                location === 'gudang'
-                  ? 'bg-amber-700 border-amber-700 text-white shadow-sm'
-                  : 'bg-white border-stone-200 text-stone-700'
+                location === 'gudang' ? 'bg-amber-700 border-amber-700 text-white shadow-sm' : 'bg-white border-stone-200 text-stone-700'
               }`}
             >
               Simpan di Gudang
@@ -942,9 +947,7 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
               type="button"
               onClick={() => setLocation('display')}
               class={`min-h-[42px] rounded-xl font-bold text-xs border transition cursor-pointer ${
-                location === 'display'
-                  ? 'bg-teal-700 border-teal-700 text-white shadow-sm'
-                  : 'bg-white border-stone-200 text-stone-700'
+                location === 'display' ? 'bg-teal-700 border-teal-700 text-white shadow-sm' : 'bg-white border-stone-200 text-stone-700'
               }`}
             >
               Langsung ke Display / Rak
@@ -952,68 +955,317 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
           </div>
         </div>
 
-        {/* 3. Kemasan barcode ini (Dus/Karton, Pack, Karung, atau Eceran) */}
-        <div>
-          <label class={labelCls}>Barcode yang Di-scan Ini Mewakili Kemasan Apa?</label>
-          <select
-            class={`${inputCls} font-bold text-stone-800`}
-            value={newPackagingKey}
-            onChange={(e) => {
-              const val = (e.target as HTMLSelectElement).value;
-              setNewPackagingKey(val);
-              if (val === 'dus') setNewFactor('24');
-              else if (val === 'lusin') setNewFactor('12');
-              else if (val === 'pack') setNewFactor('10');
-            }}
-          >
-            {PACKAGING_OPTIONS.map((p) => (
-              <option key={p.key} value={p.key}>{p.label} — {p.hint}</option>
-            ))}
-          </select>
+        {/* 5. Pemilih 3 Tipe Barang Toko */}
+        <div class="space-y-2">
+          <label class={labelCls}>Tipe Barang &amp; Cara Jual</label>
+          <div class="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              onClick={() => { setProductType('satuan'); setNewPackagingKey('eceran'); setNewBaseUnitKey('eceran'); setNewFactor('1'); }}
+              class={`p-2.5 rounded-xl border text-center transition cursor-pointer ${
+                productType === 'satuan' ? 'bg-amber-700 border-amber-700 text-white shadow-sm' : 'bg-white border-stone-200 text-stone-700'
+              }`}
+            >
+              <div class="text-xs font-extrabold">Satuan</div>
+              <div class={`text-[10px] mt-0.5 ${productType === 'satuan' ? 'text-amber-100' : 'text-stone-400'}`}>Beli &amp; jual pcs</div>
+            </button>
+            <button
+              type="button"
+              onClick={() => { setProductType('dus'); setNewPackagingKey('dus'); setNewBaseUnitKey('eceran'); setNewFactor('24'); }}
+              class={`p-2.5 rounded-xl border text-center transition cursor-pointer ${
+                productType === 'dus' ? 'bg-amber-700 border-amber-700 text-white shadow-sm' : 'bg-white border-stone-200 text-stone-700'
+              }`}
+            >
+              <div class="text-xs font-extrabold">Dus / Box</div>
+              <div class={`text-[10px] mt-0.5 ${productType === 'dus' ? 'text-amber-100' : 'text-stone-400'}`}>Jual dus &amp; ecer</div>
+            </button>
+            <button
+              type="button"
+              onClick={() => { setProductType('curah'); setNewPackagingKey('karung'); setCurahBaseType('gram'); setCurahKgPerPack('50'); }}
+              class={`p-2.5 rounded-xl border text-center transition cursor-pointer ${
+                productType === 'curah' ? 'bg-amber-700 border-amber-700 text-white shadow-sm' : 'bg-white border-stone-200 text-stone-700'
+              }`}
+            >
+              <div class="text-xs font-extrabold">Timbangan</div>
+              <div class={`text-[10px] mt-0.5 ${productType === 'curah' ? 'text-amber-100' : 'text-stone-400'}`}>Karung / Kg / Gr</div>
+            </button>
+          </div>
         </div>
 
-        {/* 4. Rincian Kemasan Besar jika Dus/Pack/Karung */}
-        {packOpt.needsConversion && (
-          <div class="rounded-2xl bg-amber-50/70 border border-amber-200 p-3.5 space-y-3">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-bold text-amber-900">Rincian Kemasan Besar ({packOpt.label})</span>
-              <span class="text-[11px] font-semibold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full">
-                1 {packOpt.label} = {newFactor} {baseUnitLabel}
-              </span>
+        {/* 6. Pembelian & Kalkulator HPP Otomatis */}
+        <div class="rounded-2xl bg-amber-50/70 border border-amber-200 p-3.5 space-y-3">
+          <div class="text-xs font-extrabold text-amber-950">1. Rincian Pembelian (Dari Nota Supplier)</div>
+
+          {/* Opsi Kemasan per Tipe */}
+          {productType === 'satuan' && (
+            <div>
+              <label class={labelCls}>Satuan Barang</label>
+              <select class={inputCls} value={newBaseUnitKey} onChange={(e) => setNewBaseUnitKey((e.target as HTMLSelectElement).value)}>
+                <option value="eceran">Eceran / Pcs / Buah</option>
+                <option value="pack">Pack / Bungkus</option>
+                <option value="liter">Botol / Liter</option>
+              </select>
+            </div>
+          )}
+
+          {productType === 'dus' && (
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label class={labelCls}>Kemasan Besar</label>
+                <select
+                  class={inputCls}
+                  value={newPackagingKey}
+                  onChange={(e) => {
+                    const val = (e.target as HTMLSelectElement).value;
+                    setNewPackagingKey(val);
+                    if (val === 'dus') setNewFactor('24');
+                    else if (val === 'lusin') setNewFactor('12');
+                    else if (val === 'pack') setNewFactor('10');
+                  }}
+                >
+                  <option value="dus">Dus / Karton</option>
+                  <option value="pack">Pack / Box</option>
+                  <option value="lusin">Lusin (12)</option>
+                </select>
+              </div>
+              <div>
+                <label class={labelCls}>Isi per 1 {packLabel}</label>
+                <input
+                  class={inputCls}
+                  type="number"
+                  inputMode="numeric"
+                  min="1"
+                  value={newFactor}
+                  onInput={(e) => setNewFactor((e.target as HTMLInputElement).value)}
+                />
+              </div>
+            </div>
+          )}
+
+          {productType === 'curah' && (
+            <div class="space-y-2.5">
+              <div class="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label class={labelCls}>Bentuk Beli</label>
+                  <select
+                    class={inputCls}
+                    value={newPackagingKey}
+                    onChange={(e) => setNewPackagingKey((e.target as HTMLSelectElement).value)}
+                  >
+                    <option value="karung">Karung / Sak</option>
+                    <option value="kg">Kilogram (Kg)</option>
+                    <option value="liter">Liter (L)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class={labelCls}>Satuan Ecer Terkecil</label>
+                  <select
+                    class={inputCls}
+                    value={curahBaseType}
+                    onChange={(e) => {
+                      const v = (e.target as HTMLSelectElement).value as 'gram' | 'ml';
+                      setCurahBaseType(v);
+                      if (newPackagingKey !== 'karung') setNewPackagingKey(v === 'ml' ? 'liter' : 'kg');
+                    }}
+                  >
+                    <option value="gram">Gram (g)</option>
+                    <option value="ml">Mililiter (mL)</option>
+                  </select>
+                </div>
+              </div>
+              {newPackagingKey === 'karung' && (
+                <div>
+                  <label class={labelCls}>Berat 1 Karung (dalam {curahBaseType === 'ml' ? 'Liter' : 'Kg'})</label>
+                  <input
+                    class={inputCls}
+                    type="number"
+                    step="any"
+                    min="0.1"
+                    value={curahKgPerPack}
+                    onInput={(e) => setCurahKgPerPack((e.target as HTMLInputElement).value)}
+                  />
+                  <span class="text-[10px] text-amber-800 mt-1 block">
+                    = {formatRibuan(factorNum)} {curahBaseType} per karung
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Jumlah Masuk + Mode Harga Beli */}
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class={labelCls}>Jumlah Dibeli ({packLabel})</label>
+              <input
+                class={`${inputCls} font-bold text-amber-900`}
+                type="number"
+                step="any"
+                min="0.01"
+                value={newQty}
+                onInput={(e) => setNewQty((e.target as HTMLInputElement).value)}
+              />
+              {productType !== 'satuan' && (
+                <span class="text-[10px] text-amber-800 mt-1 block">
+                  Total: {formatRibuan(Math.round(qtyNum * factorNum))} {baseUnitLabel}
+                </span>
+              )}
             </div>
 
             <div>
-              <label class={labelCls}>Isi per 1 {packOpt.label} (dalam satuan {baseUnitLabel})</label>
-              <input
-                class={inputCls}
-                type="number"
-                inputMode="numeric"
-                value={newFactor}
-                min="1"
-                placeholder={`Contoh: 1 ${packOpt.label} = 24 ${baseUnitLabel}`}
-                onInput={(e) => setNewFactor((e.target as HTMLInputElement).value)}
-              />
-            </div>
-
-            {/* Harga Beli (HPP) & Harga Jual per 1 Kemasan Besar (Dus) */}
-            <div class="grid grid-cols-2 gap-3 pt-1">
-              <div>
-                <label class={labelCls}>HPP / Beli per 1 {packOpt.label} (Rp)</label>
+              <div class="flex items-center justify-between mb-1.5">
+                <label class="text-[10px] font-bold text-stone-500 uppercase tracking-wider">Harga Beli</label>
+                <button
+                  type="button"
+                  onClick={() => setBuyPriceMode((m) => (m === 'total' ? 'per_unit' : 'total'))}
+                  class="text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-md cursor-pointer"
+                >
+                  {buyPriceMode === 'total' ? 'Total Nota' : `Per ${packLabel}`}
+                </button>
+              </div>
+              {buyPriceMode === 'total' ? (
                 <input
-                  class={`${inputCls} font-bold text-stone-800`}
+                  class={`${inputCls} font-bold text-stone-900`}
+                  type="text"
+                  inputMode="numeric"
+                  value={totalBuyInput}
+                  placeholder="Total nota (misal 1.000.000)"
+                  onInput={(e) => {
+                    const num = parseRibuan((e.target as HTMLInputElement).value);
+                    setTotalBuyInput(num ? formatRibuan(num) : '');
+                  }}
+                />
+              ) : productType === 'satuan' ? (
+                <input
+                  class={`${inputCls} font-bold text-stone-900`}
+                  type="text"
+                  inputMode="numeric"
+                  value={newBuyPriceUnit}
+                  placeholder={`HPP per ${baseUnitLabel}`}
+                  onInput={(e) => {
+                    const num = parseRibuan((e.target as HTMLInputElement).value);
+                    setNewBuyPriceUnit(num ? formatRibuan(num) : '');
+                  }}
+                />
+              ) : (
+                <input
+                  class={`${inputCls} font-bold text-stone-900`}
                   type="text"
                   inputMode="numeric"
                   value={newBuyPricePack}
-                  placeholder="0"
+                  placeholder={`HPP per ${packLabel}`}
                   onInput={(e) => {
-                    const raw = (e.target as HTMLInputElement).value;
-                    const num = parseRibuan(raw);
+                    const num = parseRibuan((e.target as HTMLInputElement).value);
                     setNewBuyPricePack(num ? formatRibuan(num) : '');
                   }}
                 />
+              )}
+            </div>
+          </div>
+
+          {/* Live Auto HPP Breakdown */}
+          {(buyPackNum > 0 || effectiveBuyUnit > 0) && (
+            <div class="rounded-xl bg-white border border-amber-200 px-3 py-2.5 text-xs space-y-1">
+              <div class="font-bold text-stone-700 text-[11px]">Hasil Hitung HPP Otomatis:</div>
+              {productType === 'satuan' && (
+                <div class="flex justify-between">
+                  <span class="text-stone-500">HPP per {baseUnitLabel}</span>
+                  <strong class="text-stone-900">Rp {formatRibuan(effectiveBuyUnit)}</strong>
+                </div>
+              )}
+              {productType === 'dus' && (
+                <>
+                  <div class="flex justify-between">
+                    <span class="text-stone-500">HPP per 1 {packLabel}</span>
+                    <strong class="text-stone-900">Rp {formatRibuan(buyPackNum)}</strong>
+                  </div>
+                  <div class="flex justify-between">
+                    <span class="text-stone-500">HPP per 1 {baseUnitLabel}</span>
+                    <strong class="text-amber-800">Rp {formatRibuan(effectiveBuyUnit)}</strong>
+                  </div>
+                </>
+              )}
+              {productType === 'curah' && (
+                <>
+                  <div class="flex justify-between">
+                    <span class="text-stone-500">HPP per 1 {curahBaseType === 'ml' ? 'Liter' : 'Kg'}</span>
+                    <strong class="text-stone-900">Rp {formatRibuan(curahBuyPerKgOrL)}</strong>
+                  </div>
+                  <div class="flex justify-between">
+                    <span class="text-stone-500">HPP ½ {curahBaseType === 'ml' ? 'L (500mL)' : 'Kg (500g)'}</span>
+                    <strong class="text-stone-700">Rp {formatRibuan(Math.round(curahBuyPerKgOrL / 2))}</strong>
+                  </div>
+                  <div class="flex justify-between">
+                    <span class="text-stone-500">HPP ¼ {curahBaseType === 'ml' ? 'L (250mL)' : 'Kg (250g)'}</span>
+                    <strong class="text-stone-700">Rp {formatRibuan(Math.round(curahBuyPerKgOrL / 4))}</strong>
+                  </div>
+                  <div class="flex justify-between">
+                    <span class="text-stone-500">HPP per 1 {curahBaseType}</span>
+                    <strong class="text-amber-800">Rp {formatRibuan(effectiveBuyUnit)}</strong>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* 7. Barcode Tambahan (untuk Dus) */}
+        {productType === 'dus' && (
+          <div class="rounded-2xl bg-stone-50 border border-stone-200 p-3.5 space-y-2">
+            <div class="flex items-center justify-between">
+              <label class={labelCls}>Barcode Eceran ({baseUnitLabel}) — Opsional</label>
+              <button
+                type="button"
+                onClick={() => setScanningUnitBarcode((v) => !v)}
+                class="text-xs font-bold text-amber-800 bg-amber-100 hover:bg-amber-200 px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer"
+              >
+                <Icon name="barcode" className="w-3.5 h-3.5" />
+                <span>{scanningUnitBarcode ? 'Tutup' : 'Scan Eceran'}</span>
+              </button>
+            </div>
+            {scanningUnitBarcode ? (
+              <div class="bg-white p-2.5 rounded-xl border border-amber-300">
+                <Scanner
+                  onScan={(scanned) => { setNewUnitBarcode(scanned); setScanningUnitBarcode(false); }}
+                  placeholder="Scan barcode satuan..."
+                />
               </div>
+            ) : (
+              <input
+                class={`${inputCls} font-mono`}
+                type="text"
+                value={newUnitBarcode}
+                placeholder="Scan / ketik barcode satuan eceran..."
+                onInput={(e) => setNewUnitBarcode((e.target as HTMLInputElement).value)}
+              />
+            )}
+          </div>
+        )}
+
+        {/* 8. Penentuan Harga Jual */}
+        <div class="rounded-2xl bg-stone-50 border border-stone-200 p-3.5 space-y-3">
+          <div class="text-xs font-extrabold text-stone-800">2. Tentukan Harga Jual</div>
+
+          {productType === 'satuan' && (
+            <div>
+              <label class={labelCls}>Harga Jual per {baseUnitLabel} (Rp)</label>
+              <input
+                class={`${inputCls} font-bold ${unitPriceInvalid ? 'border-rose-500 text-rose-700 bg-rose-50' : 'text-amber-800'}`}
+                type="text"
+                inputMode="numeric"
+                value={newSellPriceUnit}
+                placeholder="0"
+                onInput={(e) => {
+                  const num = parseRibuan((e.target as HTMLInputElement).value);
+                  setNewSellPriceUnit(num ? formatRibuan(num) : '');
+                }}
+              />
+            </div>
+          )}
+
+          {productType === 'dus' && (
+            <div class="grid grid-cols-2 gap-3">
               <div>
-                <label class={labelCls}>Harga Jual per 1 {packOpt.label} (Rp)</label>
+                <label class={labelCls}>Jual 1 {packLabel} (Rp)</label>
                 <input
                   class={`${inputCls} font-bold ${packPriceInvalid ? 'border-rose-500 text-rose-700 bg-rose-50' : 'text-amber-800'}`}
                   type="text"
@@ -1021,118 +1273,104 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
                   value={newSellPricePack}
                   placeholder="0"
                   onInput={(e) => {
-                    const raw = (e.target as HTMLInputElement).value;
-                    const num = parseRibuan(raw);
+                    const num = parseRibuan((e.target as HTMLInputElement).value);
                     setNewSellPricePack(num ? formatRibuan(num) : '');
                   }}
                 />
               </div>
+              <div>
+                <label class={labelCls}>Jual 1 {baseUnitLabel} (Rp)</label>
+                <input
+                  class={`${inputCls} font-bold ${unitPriceInvalid ? 'border-rose-500 text-rose-700 bg-rose-50' : 'text-amber-800'}`}
+                  type="text"
+                  inputMode="numeric"
+                  value={newSellPriceUnit}
+                  placeholder="0"
+                  onInput={(e) => {
+                    const num = parseRibuan((e.target as HTMLInputElement).value);
+                    setNewSellPriceUnit(num ? formatRibuan(num) : '');
+                  }}
+                />
+              </div>
             </div>
+          )}
 
-            {packPriceInvalid && (
-              <div class="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700">
-                Harga jual per {packOpt.label} tidak boleh di bawah HPP/beli (Rp {formatRibuan(buyPackNum)}).
-              </div>
-            )}
-
-            <div>
-              <div class="flex items-center justify-between mb-1">
-                <label class={labelCls}>Barcode Satuan Eceran ({baseUnitLabel}) — Opsional</label>
-                <button
-                  type="button"
-                  onClick={() => setScanningUnitBarcode((v) => !v)}
-                  class="text-xs font-bold text-amber-800 bg-amber-100 hover:bg-amber-200 px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer transition"
-                >
-                  <Icon name="barcode" className="w-3.5 h-3.5" />
-                  <span>{scanningUnitBarcode ? 'Tutup Scanner' : 'Scan Barcode Satuan'}</span>
-                </button>
-              </div>
-
-              {scanningUnitBarcode ? (
-                <div class="bg-white p-3 rounded-xl border border-amber-300 shadow-inner mb-2 space-y-2">
-                  <div class="text-[11px] text-stone-500 font-medium">Arahkan kamera ke barcode satuan/eceran:</div>
-                  <Scanner
-                    onScan={(scanned) => {
-                      setNewUnitBarcode(scanned);
-                      setScanningUnitBarcode(false);
-                    }}
-                    placeholder="Scan barcode satuan..."
-                  />
-                </div>
-              ) : (
-                <div class="relative">
+          {productType === 'curah' && (
+            <div class="space-y-2.5">
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class={labelCls}>Jual per 1 {curahBaseType === 'ml' ? 'Liter' : 'Kg'} (Rp)</label>
                   <input
-                    class={`${inputCls} pr-10 font-mono`}
+                    class={`${inputCls} font-bold ${unitPriceInvalid ? 'border-rose-500 text-rose-700 bg-rose-50' : 'text-amber-800'}`}
                     type="text"
-                    value={newUnitBarcode}
-                    placeholder="Scan / ketik barcode satuan eceran..."
-                    onInput={(e) => setNewUnitBarcode((e.target as HTMLInputElement).value)}
+                    inputMode="numeric"
+                    value={newSellPriceUnit}
+                    placeholder="0"
+                    onInput={(e) => {
+                      const num = parseRibuan((e.target as HTMLInputElement).value);
+                      setNewSellPriceUnit(num ? formatRibuan(num) : '');
+                    }}
                   />
-                  {newUnitBarcode && (
-                    <button
-                      type="button"
-                      onClick={() => setNewUnitBarcode('')}
-                      class="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600"
-                    >
-                      <Icon name="close" className="w-4 h-4" />
-                    </button>
-                  )}
+                </div>
+                {newPackagingKey === 'karung' && (
+                  <div>
+                    <label class={labelCls}>Jual per 1 Karung (Rp)</label>
+                    <input
+                      class={`${inputCls} font-bold ${packPriceInvalid ? 'border-rose-500 text-rose-700 bg-rose-50' : 'text-amber-800'}`}
+                      type="text"
+                      inputMode="numeric"
+                      value={newSellPricePack}
+                      placeholder="Opsional"
+                      onInput={(e) => {
+                        const num = parseRibuan((e.target as HTMLInputElement).value);
+                        setNewSellPricePack(num ? formatRibuan(num) : '');
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+              {sellUnitNum > 0 && (
+                <div class="text-[11px] text-amber-800 bg-amber-50 rounded-xl px-3 py-2 flex justify-between">
+                  <span>½ {curahBaseType === 'ml' ? 'L' : 'Kg'}: <strong>Rp {formatRibuan(Math.round(sellUnitNum / 2))}</strong></span>
+                  <span>¼ {curahBaseType === 'ml' ? 'L' : 'Kg'}: <strong>Rp {formatRibuan(Math.round(sellUnitNum / 4))}</strong></span>
+                  <span>1 {curahBaseType}: <strong>Rp {formatRibuan(Math.round(sellUnitNum / 1000))}</strong></span>
                 </div>
               )}
-              <span class="text-[10px] text-stone-500 mt-1 block">
-                Jika diisi, kasir bisa scan barcode dus untuk jual per dus, atau scan barcode satuan untuk jual per pcs!
-              </span>
             </div>
+          )}
 
-            {/* Langsung di bawah Barcode Satuan Eceran */}
-            {eceranSection}
-          </div>
-        )}
-
-        {/* Jika kemasan bukan dus/pack, tampilkan bagian satuan terkecil di sini */}
-        {!packOpt.needsConversion && eceranSection}
-
-        {/* 7. Jumlah yang baru saja masuk */}
-        <div class="rounded-2xl bg-stone-50 border border-stone-200 p-3.5 space-y-3">
-          <p class="text-xs font-bold text-stone-800">Jumlah Yang Diterima Sekarang:</p>
-          <div class="grid grid-cols-2 gap-3">
-            <div>
-              <label class={labelCls}>Jumlah Masuk ({packOpt.label})</label>
-              <input
-                class={`${inputCls} font-bold text-amber-800`}
-                type="number"
-                inputMode="numeric"
-                value={newQty}
-                min="1"
-                onInput={(e) => setNewQty((e.target as HTMLInputElement).value)}
-              />
-              {packOpt.needsConversion && (
-                <span class="text-[10px] text-stone-500 mt-1 block">
-                  = {(parseFloat(newQty) || 0) * (parseFloat(newFactor) || 1)} {baseUnitLabel}
-                </span>
-              )}
+          {hasPriceError && (
+            <div class="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700">
+              Harga jual tidak boleh di bawah HPP/beli.
             </div>
-            <div>
-              <label class={labelCls}>Tgl. Kedaluwarsa</label>
-              <input
-                class={inputCls}
-                type="date"
-                value={newExpiry}
-                onInput={(e) => setNewExpiry((e.target as HTMLInputElement).value)}
-              />
-            </div>
-          </div>
-          <div>
-            <label class={labelCls}>No. Batch (opsional)</label>
-            <input
-              class={inputCls}
-              type="text"
-              value={newBatchNo}
-              placeholder="Contoh: B2412"
-              onInput={(e) => setNewBatchNo((e.target as HTMLInputElement).value)}
-            />
-          </div>
+          )}
         </div>
+
+        {/* 9. Info Batch / Exp Opsional */}
+        <details class="rounded-2xl bg-stone-50 border border-stone-200 px-3.5 py-2.5 text-xs">
+          <summary class="font-bold text-stone-700 cursor-pointer select-none">
+            Opsi Tambahan (Stok Minimum / Tgl. Kedaluwarsa / No. Batch)
+          </summary>
+          <div class="pt-3 space-y-2.5">
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label class={labelCls}>Stok Minimum</label>
+                <input class={inputCls} type="number" inputMode="numeric" value={newMinStock}
+                  onInput={(e) => setNewMinStock((e.target as HTMLInputElement).value)} />
+              </div>
+              <div>
+                <label class={labelCls}>Tgl. Kedaluwarsa</label>
+                <input class={inputCls} type="date" value={newExpiry}
+                  onInput={(e) => setNewExpiry((e.target as HTMLInputElement).value)} />
+              </div>
+            </div>
+            <div>
+              <label class={labelCls}>No. Batch (opsional)</label>
+              <input class={inputCls} type="text" value={newBatchNo} placeholder="Contoh: B2412"
+                onInput={(e) => setNewBatchNo((e.target as HTMLInputElement).value)} />
+            </div>
+          </div>
+        </details>
 
         <div class="flex gap-2">
           <button type="button" class={btnSecondary} onClick={() => setStep('scan')}>Batal</button>
