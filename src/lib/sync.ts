@@ -178,8 +178,31 @@ export async function pushSales(): Promise<number> {
   const sales = await db.sales.toArray();
   if (sales.length === 0) return 0;
 
+  const isUuid = (v?: string) => !!v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 
-  await upsertChunked('sales', sales as unknown as Record<string, unknown>[]);
+  // Pastikan pelanggan ber-UUID tersinkron dulu sebelum sales
+  const custs = (await db.customers.toArray()).filter((c) => isUuid(c.id));
+  if (custs.length > 0) {
+    await upsertChunked('customers', custs as unknown as Record<string, unknown>[]);
+  }
+
+  const cleanSales = sales.map((s) => ({
+    id: s.id,
+    invoice_no: s.invoice_no,
+    customer_id: isUuid(s.customer_id) ? s.customer_id : null,
+    sold_at: s.sold_at,
+    subtotal: s.subtotal,
+    discount: s.discount,
+    total: s.total,
+    payment_method: s.payment_method,
+    paid_amount: s.paid_amount,
+    change_amount: s.change_amount,
+    status: s.status,
+    note: s.note ?? '',
+    created_by: s.created_by ?? '',
+  }));
+
+  await upsertChunked('sales', cleanSales);
 
   const saleIds = sales.map((s) => s.id);
   const items = await db.sale_items
