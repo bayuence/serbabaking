@@ -221,11 +221,31 @@ async function writeBleChunks(
   for (let i = 0; i < bytes.length; i += chunkSize) {
     const chunk = bytes.slice(i, i + chunkSize);
     await characteristic.writeValue(chunk);
+    if (bytes.length > 60) {
+      await new Promise((r) => setTimeout(r, 12));
+    }
   }
 }
 
+type BleDeviceLike = {
+  name?: string;
+  addEventListener?: (ev: string, fn: () => void) => void;
+  gatt?: {
+    connected?: boolean;
+    connect: () => Promise<{
+      getPrimaryServices: () => Promise<Array<{
+        getCharacteristics: () => Promise<Array<{
+          properties: { write?: boolean; writeWithoutResponse?: boolean };
+          writeValue: (v: BufferSource) => Promise<void>;
+        }>>;
+      }>>;
+    }>;
+  };
+};
+
 type BleWriteChar = { writeValue: (v: BufferSource) => Promise<void> };
 
+let cachedDevice: BleDeviceLike | null = null;
 let cachedPrinterChar: BleWriteChar | null = null;
 let cachedPrinterName = '';
 
@@ -233,23 +253,30 @@ export function getConnectedPrinterName(): string {
   return cachedPrinterChar ? cachedPrinterName : '';
 }
 
+async function resolveWriteChar(device: BleDeviceLike): Promise<BleWriteChar> {
+  const server = await device.gatt?.connect();
+  if (!server) throw new Error('Gagal terhubung ke printer Bluetooth.');
+
+  const services = await server.getPrimaryServices();
+  let writeChar: BleWriteChar | null = null;
+  for (const svc of services) {
+    const chars = await svc.getCharacteristics();
+    for (const ch of chars) {
+      if (ch.properties.write || ch.properties.writeWithoutResponse) {
+        writeChar = ch;
+        break;
+      }
+    }
+    if (writeChar) break;
+  }
+  if (!writeChar) throw new Error('Karakteristik write printer Bluetooth tidak ditemukan.');
+  return writeChar;
+}
+
 export async function connectBluetoothPrinter(): Promise<string> {
   const nav = navigator as Navigator & {
     bluetooth?: {
-      requestDevice: (opts: unknown) => Promise<{
-        name?: string;
-        addEventListener?: (ev: string, fn: () => void) => void;
-        gatt?: {
-          connect: () => Promise<{
-            getPrimaryServices: () => Promise<Array<{
-              getCharacteristics: () => Promise<Array<{
-                properties: { write?: boolean; writeWithoutResponse?: boolean };
-                writeValue: (v: BufferSource) => Promise<void>;
-              }>>;
-            }>>;
-          }>;
-        };
-      }>;
+      requestDevice: (opts: unknown) => Promise<BleDeviceLike>;
     };
   };
 
@@ -268,28 +295,11 @@ export async function connectBluetoothPrinter(): Promise<string> {
 
   device.addEventListener?.('gattserverdisconnected', () => {
     cachedPrinterChar = null;
-    cachedPrinterName = '';
     window.dispatchEvent(new CustomEvent('serbabaking:printer-changed'));
   });
 
-  const server = await device.gatt?.connect();
-  if (!server) throw new Error('Gagal terhubung ke printer Bluetooth.');
-
-  const services = await server.getPrimaryServices();
-  let writeChar: BleWriteChar | null = null;
-  for (const svc of services) {
-    const chars = await svc.getCharacteristics();
-    for (const ch of chars) {
-      if (ch.properties.write || ch.properties.writeWithoutResponse) {
-        writeChar = ch;
-        break;
-      }
-    }
-    if (writeChar) break;
-  }
-  if (!writeChar) throw new Error('Karakteristik write printer Bluetooth tidak ditemukan.');
-
-  cachedPrinterChar = writeChar;
+  cachedDevice = device;
+  cachedPrinterChar = await resolveWriteChar(device);
   cachedPrinterName = device.name || 'Printer Bluetooth';
   window.dispatchEvent(new CustomEvent('serbabaking:printer-changed'));
   return cachedPrinterName;
@@ -297,8 +307,14 @@ export async function connectBluetoothPrinter(): Promise<string> {
 
 /** Cetak teks struk (termasuk tag <<ARABIC>>...<<END>>) ke printer thermal Bluetooth ESC/POS */
 export async function printReceiptBluetooth(rawText: string): Promise<void> {
-  if (!cachedPrinterChar) {
-    await connectBluetoothPrinter();
+  if (!cachedPrinterChar || (cachedDevice?.gatt && !cachedDevice.gatt.connected)) {
+    if (cachedDevice) {
+      // Auto-reconnect ke printer yang sama tanpa popup pairing ulang
+      cachedPrinterChar = await resolveWriteChar(cachedDevice);
+      window.dispatchEvent(new CustomEvent('serbabaking:printer-changed'));
+    } else {
+      await connectBluetoothPrinter();
+    }
   }
   const writeChar = cachedPrinterChar;
   if (!writeChar) throw new Error('Printer Bluetooth belum terhubung.');
