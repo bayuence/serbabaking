@@ -972,27 +972,62 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
                 const f = Math.max(2, parseFloat(formBulkFactor) || 12);
                 const cur = Math.max(0, parseFloat(formStockQty) || 0);
                 const wholeBulk = formHasBulk ? Math.floor(cur / f) : 0;
-                const remBase = formHasBulk ? cur % f : cur;
+                const remBase = formHasBulk ? Number((cur % f).toFixed(3)) : cur;
                 return (
-                  <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3 space-y-1.5">
+                  <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <label className="block text-xs font-bold text-emerald-950">
-                        Stok Saat Ini (dalam {baseName})
+                        Stok Saat Ini
                       </label>
-                      {formHasBulk && (
-                        <span className="text-[11px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full">
-                          = {formatQty(wholeBulk)} {bulkName}{remBase > 0 ? ` + ${formatQty(remBase)} ${baseName}` : ''}
-                        </span>
-                      )}
+                      <span className="text-[11px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full">
+                        Total: {formatQty(cur)} {baseName}
+                      </span>
                     </div>
-                    <input
-                      type="number"
-                      step="any"
-                      min={0}
-                      value={formStockQty}
-                      onInput={(e) => setFormStockQty((e.target as HTMLInputElement).value)}
-                      className="w-full min-h-[44px] px-3 rounded-xl bg-white border border-emerald-200 text-sm font-extrabold text-emerald-900"
-                    />
+                    {formHasBulk ? (
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] font-bold text-emerald-900 mb-1">
+                            Jumlah {bulkName}
+                          </label>
+                          <input
+                            type="number"
+                            step="1"
+                            min={0}
+                            value={wholeBulk}
+                            onInput={(e) => {
+                              const bVal = Math.max(0, parseInt((e.target as HTMLInputElement).value, 10) || 0);
+                              setFormStockQty(String(bVal * f + remBase));
+                            }}
+                            className="w-full min-h-[42px] px-3 rounded-xl bg-white border border-emerald-200 text-sm font-extrabold text-emerald-900"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-emerald-900 mb-1">
+                            Sisa {baseName}
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            min={0}
+                            value={remBase}
+                            onInput={(e) => {
+                              const rVal = Math.max(0, parseFloat((e.target as HTMLInputElement).value) || 0);
+                              setFormStockQty(String(wholeBulk * f + rVal));
+                            }}
+                            className="w-full min-h-[42px] px-3 rounded-xl bg-white border border-emerald-200 text-sm font-extrabold text-emerald-900"
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <input
+                        type="number"
+                        step="any"
+                        min={0}
+                        value={formStockQty}
+                        onInput={(e) => setFormStockQty((e.target as HTMLInputElement).value)}
+                        className="w-full min-h-[44px] px-3 rounded-xl bg-white border border-emerald-200 text-sm font-extrabold text-emerald-900"
+                      />
+                    )}
                   </div>
                 );
               })()}
