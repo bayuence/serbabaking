@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { db } from '../lib/db';
 import { deleteSale } from '../lib/ledger';
+import { fullSync } from '../lib/sync';
 import { formatDateTimeFull, formatQty, formatRupiah, playBeep } from '../lib/format';
 import type { Customer, Product, Sale, SaleItem, Unit, User } from '../types/models';
 import { isOwner } from '../stores/auth';
@@ -79,6 +80,9 @@ export function RiwayatKasirPage({ user, adminMode = false }: RiwayatKasirPagePr
 
   useEffect(() => {
     loadData();
+    const onSynced = () => { loadData(); };
+    window.addEventListener('serbabaking:synced', onSynced);
+    return () => window.removeEventListener('serbabaking:synced', onSynced);
   }, []);
 
   useEffect(() => {
@@ -105,6 +109,9 @@ export function RiwayatKasirPage({ user, adminMode = false }: RiwayatKasirPagePr
       setDeleteTarget(null);
       setDeleteReason('');
       await loadData();
+      if (navigator.onLine) {
+        fullSync({ push: true }).catch(() => {});
+      }
     } catch {
       playBeep('error');
       setFeedback({ type: 'error', message: 'Gagal menghapus transaksi kasir.' });
