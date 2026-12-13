@@ -5,6 +5,7 @@ import { formatDateTimeFull, formatQty, formatRupiah, playBeep } from '../lib/fo
 import type { Customer, Product, Sale, SaleItem, Unit, User } from '../types/models';
 import { isOwner } from '../stores/auth';
 import { Icon } from '../components/Icon';
+import { buildReceiptText, printReceiptBluetooth } from '../lib/receipt-printer';
 
 interface RiwayatKasirPageProps {
   user: User;
@@ -205,20 +206,49 @@ export function RiwayatKasirPage({ user, adminMode = false }: RiwayatKasirPagePr
                   </div>
                 </div>
 
-                {canManage && (
+                <div class="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => {
-                      setDeleteTarget(sale);
-                      setDeleteReason('');
+                      const text = buildReceiptText({
+                        headerTitle: 'SERBA BAKING MITARASA',
+                        dateText: formatDateTimeFull(sale.sold_at),
+                        invoiceNo: sale.invoice_no,
+                        cashierName,
+                        items: items.map((r) => ({
+                          name: r.productName,
+                          qtyText: `${formatQty(Number(r.item.qty) || 0)} ${r.unitName}`,
+                          subtotalText: formatRupiah((Number(r.item.qty) || 0) * (Number(r.item.sell_price) || 0)),
+                        })),
+                        totalText: formatRupiah(sale.total),
+                        footerNote: 'Terima kasih atas kunjungannya!',
+                        paperSize: '58mm',
+                      });
+                      printReceiptBluetooth(text).catch((err) =>
+                        alert((err as Error)?.message || 'Gagal cetak ulang struk.')
+                      );
                     }}
-                    class="w-9 h-9 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition"
-                    title="Hapus Transaksi"
-                    aria-label="Hapus Transaksi"
+                    class="w-9 h-9 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition"
+                    title="Cetak Ulang Struk"
+                    aria-label="Cetak Ulang Struk"
                   >
-                    <Icon name="trash" className="w-4 h-4" />
+                    <Icon name="printer" className="w-4 h-4" />
                   </button>
-                )}
+                  {canManage && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeleteTarget(sale);
+                        setDeleteReason('');
+                      }}
+                      class="w-9 h-9 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition"
+                      title="Hapus Transaksi"
+                      aria-label="Hapus Transaksi"
+                    >
+                      <Icon name="trash" className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div class="rounded-xl bg-stone-50 border border-stone-100 px-3 py-2 space-y-1 text-xs">

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { db } from '../lib/db';
 import { findByBarcode } from '../lib/barcode';
 import { getAllProductStocks, recordSale } from '../lib/ledger';
-import { formatDateTime, formatQty, formatRibuan, formatRupiah, makeInvoiceNo, newId, parseRibuan, playBeep } from '../lib/format';
+import { formatDateTime, formatQty, formatRibuan, formatRupiah, newId, parseRibuan, playBeep } from '../lib/format';
 import type {
   Category,
   Customer,
@@ -23,6 +23,9 @@ import {
   normalizeFooterText,
   printReceiptBluetooth,
 } from '../lib/receipt-printer';
+
+import type { OutletStore } from './KelolaOutletPage';
+import type { StoreReceiptConfig } from './KelolaStrukPage';
 
 interface CartLine {
   product: Product;
@@ -50,6 +53,9 @@ export function KasirPage({ user }: KasirPageProps) {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [customerId, setCustomerId] = useState('cust-umum');
   const [customerInput, setCustomerInput] = useState('');
+  const [outlets, setOutlets] = useState<OutletStore[]>([]);
+  const [selectedOutletId, setSelectedOutletId] = useState('offline-utama');
+  const [receiptConfigs, setReceiptConfigs] = useState<Record<string, StoreReceiptConfig>>({});
   const [discount, setDiscount] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('tunai');
   const [paidAmount, setPaidAmount] = useState('');
@@ -78,6 +84,33 @@ export function KasirPage({ user }: KasirPageProps) {
     ]);
     setProducts(p); setBarcodes(b); setProductUnits(pu);
     setUnits(u); setCategories(c); setCustomers(cust); setStockMap(stocks);
+
+    const [offSetting, cfgSetting] = await Promise.all([
+      db.settings.get('offline_stores'),
+      db.settings.get('receipt_configs'),
+    ]);
+    let parsedOutlets: OutletStore[] = [
+      { id: 'offline-utama', name: 'Serba Baking Mitarasa' },
+    ];
+    if (offSetting?.value) {
+      try {
+        const arr = JSON.parse(offSetting.value) as OutletStore[];
+        if (Array.isArray(arr) && arr.length > 0) parsedOutlets = arr;
+      } catch {
+        // default
+      }
+    }
+    setOutlets(parsedOutlets);
+    setSelectedOutletId((prev) =>
+      prev && parsedOutlets.some((o) => o.id === prev) ? prev : parsedOutlets[0].id
+    );
+    if (cfgSetting?.value) {
+      try {
+        setReceiptConfigs(JSON.parse(cfgSetting.value) as Record<string, StoreReceiptConfig>);
+      } catch {
+        // default
+      }
+    }
   };
 
   useEffect(() => { loadData(); }, []);
@@ -220,7 +253,23 @@ export function KasirPage({ user }: KasirPageProps) {
         });
         finalCustomerId = newCustId;
       }
-      const invoiceNo = makeInvoiceNo('INV');
+      const activeOutlet = outlets.find((o) => o.id === selectedOutletId);
+      const outletName = activeOutlet?.name || 'Serba Baking Mitarasa';
+      const initials =
+        outletName
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean)
+          .map((w) => w[0].toUpperCase())
+          .join('') || 'SB';
+      const now = new Date();
+      const ddmmyy =
+        String(now.getDate()).padStart(2, '0') +
+        String(now.getMonth() + 1).padStart(2, '0') +
+        String(now.getFullYear()).slice(-2);
+      const existingCount = await db.sales.count();
+      const seq = String(existingCount + 1).padStart(3, '0');
+      const invoiceNo = `${initials}-${seq}-${ddmmyy}`;
       const sale = await recordSale({
         invoiceNo, customerId: finalCustomerId, discount, paymentMethod, paidAmount: paidNum, note,
         userId: user.id,
@@ -356,22 +405,38 @@ export function KasirPage({ user }: KasirPageProps) {
         )}
       </div>
 
-      {/* Pelanggan Selector (bisa diketik) */}
-      <div class="bg-white rounded-2xl shadow-[0_1px_3px_rgba(0,0,0,0.05)] border border-stone-100 px-3.5 py-2.5 flex items-center justify-between gap-3">
-        <span class="text-xs font-semibold text-stone-500 shrink-0">Pelanggan</span>
-        <input
-          type="text"
-          list="kasir-customers"
-          value={customerInput}
-          onInput={(e) => handleCustomerInput((e.target as HTMLInputElement).value)}
-          placeholder="Ketik nama pelanggan (opsional)..."
-          class="flex-1 min-h-[40px] px-3 rounded-xl bg-stone-50 border border-stone-200 text-sm font-semibold text-stone-800 focus:outline-none focus:border-amber-600"
-        />
-        <datalist id="kasir-customers">
-          {customers.map((c) => (
-            <option key={c.id} value={c.name} />
-          ))}
-        </datalist>
+      {/* Pilihan Outlet / Toko + Pelanggan */}
+      <div class="bg-white rounded-2xl shadow-[0_1px_3px_rgba(0,0,0,0.05)] border border-stone-100 px-3.5 py-2.5 space-y-2">
+        {outlets.length > 0 && (
+          <div class="flex items-center gap-3">
+            <span class="text-xs font-semibold text-stone-500 shrink-0 w-16">Outlet</span>
+            <select
+              value={selectedOutletId}
+              onChange={(e) => setSelectedOutletId((e.target as HTMLSelectElement).value)}
+              class="flex-1 min-h-[40px] px-3 rounded-xl bg-stone-50 border border-stone-200 text-sm font-semibold text-stone-800 focus:outline-none focus:border-amber-600"
+            >
+              {outlets.map((o) => (
+                <option key={o.id} value={o.id}>{o.name}</option>
+              ))}
+            </select>
+          </div>
+        )}
+        <div class="flex items-center justify-between gap-3">
+          <span class="text-xs font-semibold text-stone-500 shrink-0 w-16">Pelanggan</span>
+          <input
+            type="text"
+            list="kasir-customers"
+            value={customerInput}
+            onInput={(e) => handleCustomerInput((e.target as HTMLInputElement).value)}
+            placeholder="Ketik nama pelanggan (opsional)..."
+            class="flex-1 min-h-[40px] px-3 rounded-xl bg-stone-50 border border-stone-200 text-sm font-semibold text-stone-800 focus:outline-none focus:border-amber-600"
+          />
+          <datalist id="kasir-customers">
+            {customers.map((c) => (
+              <option key={c.id} value={c.name} />
+            ))}
+          </datalist>
+        </div>
       </div>
 
       {/* Keranjang */}
@@ -398,7 +463,14 @@ export function KasirPage({ user }: KasirPageProps) {
               >
                 <div class="flex items-start justify-between gap-2">
                   <div class="min-w-0">
-                    <div class="font-bold text-sm text-stone-900 leading-snug">{line.product.name}</div>
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <span class="font-bold text-sm text-stone-900 leading-snug">{line.product.name}</span>
+                      <span class={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                        line.factorToBase > 1 ? 'bg-amber-100 text-amber-800' : 'bg-teal-50 text-teal-800'
+                      }`}>
+                        {line.unitName}
+                      </span>
+                    </div>
                     <div className="text-xs text-stone-500 mt-0.5">
                       {formatRupiah(line.sellPrice)} / {line.unitName}
                       {line.factorToBase > 1 && (
@@ -429,41 +501,99 @@ export function KasirPage({ user }: KasirPageProps) {
                   </div>
                 )}
 
-                <div class="flex items-center justify-between pt-1">
-                  <div class="inline-flex items-center rounded-full bg-stone-100 p-1 gap-1">
-                    <button type="button"
-                      onClick={() => setCart((prev) =>
-                        prev.map((item, i) => i === idx ? { ...item, qty: Number((item.qty - 1).toFixed(3)) } : item)
-                            .filter((item) => item.qty > 0)
-                      )}
-                      class="w-9 h-9 rounded-full bg-white shadow-sm flex items-center justify-center text-stone-700 active:scale-95 cursor-pointer"
-                      aria-label="Kurangi"
-                    >
-                      <Icon name="minus" className="w-4 h-4" />
-                    </button>
-                    <input
-                      type="number" step="any" min="0.01" value={line.qty}
-                      onInput={(e) => {
-                        const val = parseFloat((e.target as HTMLInputElement).value);
-                        if (isNaN(val) || val <= 0) return;
-                        setCart((prev) => prev.map((item, i) => i === idx ? { ...item, qty: val } : item));
-                      }}
-                      class="w-14 text-center font-bold text-sm bg-transparent focus:outline-none"
-                    />
-                    <button type="button"
-                      onClick={() => setCart((prev) =>
-                        prev.map((item, i) => i === idx ? { ...item, qty: Number((item.qty + 1).toFixed(3)) } : item)
-                      )}
-                      class="w-9 h-9 rounded-full bg-amber-700 text-white shadow-sm flex items-center justify-center active:scale-95 cursor-pointer"
-                      aria-label="Tambah"
-                    >
-                      <Icon name="plus" className="w-4 h-4" />
-                    </button>
-                  </div>
+                <div class="flex items-center justify-between gap-3 pt-1">
+                  {line.unitName.toLowerCase() === 'gram' || line.unitName.toLowerCase() === 'ml' ? (
+                    <div class="flex items-center gap-2">
+                      <input
+                        type="number"
+                        step="any"
+                        min="0.01"
+                        inputMode="decimal"
+                        value={line.qty}
+                        onInput={(e) => {
+                          const val = parseFloat((e.target as HTMLInputElement).value);
+                          if (isNaN(val) || val <= 0) return;
+                          setCart((prev) => prev.map((item, i) => (i === idx ? { ...item, qty: val } : item)));
+                        }}
+                        class="w-24 min-h-[40px] px-3 rounded-xl bg-stone-50 border border-stone-200 font-extrabold text-sm text-stone-900 focus:bg-white focus:outline-none focus:border-amber-600"
+                      />
+                      <span class="text-xs font-bold text-stone-500">{line.unitName}</span>
+                    </div>
+                  ) : (
+                    <div class="flex items-center gap-2">
+                      <div class="inline-flex items-center rounded-full bg-stone-100 p-1 gap-1">
+                      <button type="button"
+                        onClick={() => setCart((prev) =>
+                          prev.map((item, i) => i === idx ? { ...item, qty: Number((item.qty - 1).toFixed(3)) } : item)
+                              .filter((item) => item.qty > 0)
+                        )}
+                        class="w-9 h-9 rounded-full bg-white shadow-sm flex items-center justify-center text-stone-700 active:scale-95 cursor-pointer"
+                        aria-label="Kurangi"
+                      >
+                        <Icon name="minus" className="w-4 h-4" />
+                      </button>
+                      <input
+                        type="number" step="any" min="0.01" value={line.qty}
+                        onInput={(e) => {
+                          const val = parseFloat((e.target as HTMLInputElement).value);
+                          if (isNaN(val) || val <= 0) return;
+                          setCart((prev) => prev.map((item, i) => i === idx ? { ...item, qty: val } : item));
+                        }}
+                        class="w-14 text-center font-bold text-sm bg-transparent focus:outline-none"
+                      />
+                      <button type="button"
+                        onClick={() => setCart((prev) =>
+                          prev.map((item, i) => i === idx ? { ...item, qty: Number((item.qty + 1).toFixed(3)) } : item)
+                        )}
+                        class="w-9 h-9 rounded-full bg-amber-700 text-white shadow-sm flex items-center justify-center active:scale-95 cursor-pointer"
+                        aria-label="Tambah"
+                      >
+                        <Icon name="plus" className="w-4 h-4" />
+                      </button>
+                      </div>
+                      <span class="text-xs font-bold text-stone-600">{line.unitName}</span>
+                    </div>
+                  )}
                   <div class="text-right font-extrabold text-base text-stone-900">
                     {formatRupiah(line.qty * line.sellPrice)}
                   </div>
                 </div>
+                {(line.unitName.toLowerCase() === 'gram' || line.unitName.toLowerCase() === 'ml') && (() => {
+                  const isMl = line.unitName.toLowerCase() === 'ml';
+                  const presets = isMl
+                    ? [
+                        { label: '100mL', val: 100 },
+                        { label: '250mL', val: 250 },
+                        { label: '500mL', val: 500 },
+                        { label: '1 L', val: 1000 },
+                      ]
+                    : [
+                        { label: '100g', val: 100 },
+                        { label: '250g', val: 250 },
+                        { label: '500g', val: 500 },
+                        { label: '1 Kg', val: 1000 },
+                      ];
+                  return (
+                    <div class="flex flex-wrap gap-1.5 pt-1">
+                      {presets.map((pr) => (
+                        <button
+                          key={pr.val}
+                          type="button"
+                          onClick={() =>
+                            setCart((prev) => prev.map((item, i) => (i === idx ? { ...item, qty: pr.val } : item)))
+                          }
+                          class={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
+                            line.qty === pr.val
+                              ? 'bg-amber-700 border-amber-700 text-white'
+                              : 'bg-amber-50 border-amber-200 text-amber-900 hover:bg-amber-100'
+                          }`}
+                        >
+                          {pr.label}
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
               </div>
             );
           })
@@ -582,14 +712,24 @@ export function KasirPage({ user }: KasirPageProps) {
       )}
 
       {/* Bottom Sheet Struk */}
-      {receiptSale && (
+      {receiptSale && (() => {
+        const activeOutlet = outlets.find((o) => o.id === selectedOutletId);
+        const cfg = receiptConfigs[selectedOutletId];
+        const headerTitle = cfg?.headerTitle || activeOutlet?.name?.toUpperCase() || 'SERBA BAKING MITARASA';
+        const address = cfg?.address || activeOutlet?.address || '';
+        const phone = cfg?.phone || activeOutlet?.phone || '';
+        const footerText = normalizeFooterText(cfg?.footerNote || 'Terima kasih atas kunjungannya!');
+        const paperSize = cfg?.paperSize || '58mm';
+        return (
         <div class="fixed inset-0 z-50 bg-stone-900/60 flex items-end sm:items-center justify-center">
           <div class="bg-white rounded-t-3xl sm:rounded-2xl w-full max-w-[440px] shadow-2xl overflow-hidden max-h-[90dvh] overflow-y-auto">
             <div class="p-5 space-y-3 text-sm font-mono">
               <div class="w-10 h-1 bg-stone-300 rounded-full mx-auto mb-2 no-print" />
               <div class="text-center border-b border-dashed border-stone-300 pb-3">
-                <div class="font-bold text-base text-stone-900">SERBA BAKING MITARASA</div>
-                <div class="text-xs text-stone-500">{receiptSale.sale.invoice_no}</div>
+                <div class="font-bold text-base text-stone-900">{headerTitle}</div>
+                {address && <div class="text-xs text-stone-500">{address}</div>}
+                {phone && <div class="text-xs text-stone-500">WA: {phone}</div>}
+                <div class="text-xs text-stone-500 mt-1">{receiptSale.sale.invoice_no}</div>
                 <div class="text-xs text-stone-500">{formatDateTime(receiptSale.sale.sold_at)}</div>
                 <div class="text-xs text-stone-500">Pelanggan: {receiptSale.customerName}</div>
               </div>
@@ -618,7 +758,7 @@ export function KasirPage({ user }: KasirPageProps) {
                 </div>
               </div>
               <div class="text-center text-xs text-stone-500 pt-2 border-t border-dashed border-stone-300 space-y-1.5">
-                <div>{normalizeFooterText('Terima kasih atas kunjungannya!')}</div>
+                <div>{footerText}</div>
                 <div dir="rtl" class="font-bold text-sm text-stone-900 whitespace-nowrap">
                   {ARABIC_FOOTER}
                 </div>
@@ -633,7 +773,9 @@ export function KasirPage({ user }: KasirPageProps) {
                 type="button"
                 onClick={() => {
                   const text = buildReceiptText({
-                    headerTitle: 'SERBA BAKING MITARASA',
+                    headerTitle,
+                    address,
+                    phone,
                     dateText: formatDateTime(receiptSale.sale.sold_at),
                     invoiceNo: receiptSale.sale.invoice_no,
                     cashierName: user.name,
@@ -643,8 +785,8 @@ export function KasirPage({ user }: KasirPageProps) {
                       subtotalText: formatRupiah(l.qty * l.sellPrice),
                     })),
                     totalText: formatRupiah(receiptSale.sale.total),
-                    footerNote: 'Terima kasih atas kunjungannya!',
-                    paperSize: '58mm',
+                    footerNote: footerText,
+                    paperSize,
                   });
                   printReceiptBluetooth(text).catch((err) =>
                     alert((err as Error)?.message || 'Gagal cetak Bluetooth.')
@@ -663,7 +805,8 @@ export function KasirPage({ user }: KasirPageProps) {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

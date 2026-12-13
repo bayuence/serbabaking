@@ -16,7 +16,9 @@ import { RiwayatKasirPage } from './pages/RiwayatKasirPage';
 import { KelolaMasukPage } from './pages/KelolaMasukPage';
 import { KelolaKeluarPage } from './pages/KelolaKeluarPage';
 import { KelolaJualanOnlinePage } from './pages/KelolaJualanOnlinePage';
+import { KelolaOutletPage } from './pages/KelolaOutletPage';
 import { KelolaStrukPage } from './pages/KelolaStrukPage';
+import { connectBluetoothPrinter, getConnectedPrinterName } from './lib/receipt-printer';
 import { KehilanganPage } from './pages/KehilanganPage';
 import { MasterBarangPage } from './pages/gudang/MasterBarangPage';
 import { LogMutasiPage } from './pages/gudang/LogMutasiPage';
@@ -35,6 +37,7 @@ const FOOTER_NAV: Array<{ id: NavTab; label: string; icon: IconName }> = [
 const OPERATIONAL_NAV: Array<{ id: NavTab; fullLabel: string; icon: IconName }> = [
   { id: 'dashboard', fullLabel: 'Beranda', icon: 'dashboard' },
   { id: 'keluar', fullLabel: 'Barang Keluar', icon: 'minus' },
+  { id: 'riwayat-kasir', fullLabel: 'Riwayat Kasir', icon: 'printer' },
   { id: 'masuk', fullLabel: 'Barang Masuk', icon: 'inbox' },
   { id: 'barang', fullLabel: 'Barang & Stok', icon: 'package' },
   { id: 'kehilangan', fullLabel: 'Catatan Kehilangan', icon: 'alert' },
@@ -51,7 +54,9 @@ const GUDANG_SUBMENU: Array<{ id: NavTab; fullLabel: string }> = [
 const ADMIN_NAV: Array<{ id: NavTab; fullLabel: string; icon: IconName }> = [
   { id: 'admin-masuk', fullLabel: 'Edit Barang Masuk', icon: 'inbox' },
   { id: 'admin-keluar', fullLabel: 'Kelola Barang Keluar', icon: 'minus' },
+  { id: 'admin-riwayat-kasir', fullLabel: 'Kelola Riwayat Kasir', icon: 'printer' },
   { id: 'admin-online', fullLabel: 'Kelola Jualan Online', icon: 'chart' },
+  { id: 'admin-outlet', fullLabel: 'Kelola Outlet', icon: 'package' },
   { id: 'admin-struk', fullLabel: 'Kelola Struk', icon: 'printer' },
   { id: 'audit', fullLabel: 'Audit Stok (Opname)', icon: 'check' },
   { id: 'master', fullLabel: 'Kelola Kategori & Satuan', icon: 'layers' },
@@ -74,8 +79,10 @@ const PAGE_TITLES: Record<NavTab, string> = {
   'admin-masuk': 'Edit Barang Masuk',
   'admin-keluar': 'Kelola Barang Keluar',
   'admin-online': 'Kelola Jualan Online',
+  'admin-outlet': 'Kelola Outlet',
   'admin-struk': 'Kelola Struk',
   'admin-kasir': 'Kelola Barang Keluar',
+  'admin-riwayat-kasir': 'Kelola Riwayat Kasir',
   audit: 'Audit Stok',
   laporan: 'Laporan Penjualan',
   master: 'Kategori & Satuan',
@@ -93,7 +100,14 @@ export function App() {
     if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('serbabaking_active_tab', next);
   };
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [printerName, setPrinterName] = useState(() => getConnectedPrinterName());
   const [syncProblem, setSyncProblem] = useState<{ error: boolean; skipped: number } | null>(null);
+
+  useEffect(() => {
+    const onPrinter = () => setPrinterName(getConnectedPrinterName());
+    window.addEventListener('serbabaking:printer-changed', onPrinter);
+    return () => window.removeEventListener('serbabaking:printer-changed', onPrinter);
+  }, []);
 
   useEffect(() => {
     const onStatus = (e: Event) => {
@@ -241,6 +255,24 @@ export function App() {
           <button
             type="button"
             onClick={() => {
+              connectBluetoothPrinter()
+                .then((name) => setPrinterName(name))
+                .catch((err) => alert((err as Error)?.message || 'Gagal menyambungkan printer Bluetooth.'));
+            }}
+            className={`w-9 h-9 rounded-full flex items-center justify-center cursor-pointer transition active:scale-95 ${
+              printerName
+                ? 'bg-emerald-100 text-emerald-700 border border-emerald-300'
+                : 'bg-stone-100 hover:bg-stone-200 text-stone-600'
+            }`}
+            title={printerName ? `Printer terhubung: ${printerName}` : 'Sambungkan Printer Struk Bluetooth'}
+            aria-label="Sambungkan Printer Struk Bluetooth"
+          >
+            <Icon name="printer" className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
               hapusSesi();
               setSession(null);
             }}
@@ -279,7 +311,9 @@ export function App() {
         {tab === 'gudang-supplier' && owner && <SupplierPage user={user} />}
         {tab === 'admin-masuk' && owner && <KelolaMasukPage user={user} />}
         {(tab === 'admin-keluar' || tab === 'admin-kasir') && owner && <KelolaKeluarPage user={user} />}
+        {tab === 'admin-riwayat-kasir' && owner && <RiwayatKasirPage user={user} adminMode />}
         {tab === 'admin-online' && owner && <KelolaJualanOnlinePage />}
+        {tab === 'admin-outlet' && owner && <KelolaOutletPage />}
         {tab === 'admin-struk' && owner && <KelolaStrukPage />}
         {tab === 'audit' && owner && <OpnamePage user={user} />}
         {tab === 'laporan' && owner && <LaporanPage user={user} />}

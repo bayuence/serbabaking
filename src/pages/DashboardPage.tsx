@@ -23,8 +23,10 @@ export type NavTab =
   | 'admin-masuk'
   | 'admin-keluar'
   | 'admin-online'
+  | 'admin-outlet'
   | 'admin-struk'
   | 'admin-kasir'
+  | 'admin-riwayat-kasir'
   | 'audit'
   | 'laporan'
   | 'master';

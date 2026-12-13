@@ -37,7 +37,7 @@ const OFFLINE_STORES_KEY = 'offline_stores';
 const ONLINE_STORES_KEY = 'online_stores';
 
 const DEFAULT_OFFLINE_STORES: OfflineStore[] = [
-  { id: 'offline-utama', name: 'Serba Baking Mitarasa (Utama)' },
+  { id: 'offline-utama', name: 'Serba Baking Mitarasa' },
 ];
 
 const DEFAULT_ONLINE_STORES: OnlineStore[] = [

@@ -103,7 +103,7 @@ export function buildReceiptText(data: ReceiptPrintData): string {
 
   // Meta
   out.push(formatItemLine('Tanggal', data.dateText, width));
-  if (data.invoiceNo) out.push(formatItemLine('No', data.invoiceNo, width));
+  if (data.invoiceNo) out.push(formatItemLine('No. Struk', data.invoiceNo, width));
   if (data.showCashier !== false && data.cashierName) {
     out.push(formatItemLine('Petugas', data.cashierName, width));
   }
@@ -206,11 +206,21 @@ async function writeBleChunks(
   }
 }
 
-/** Cetak teks struk (termasuk tag <<ARABIC>>...<<END>>) ke printer thermal Bluetooth ESC/POS */
-export async function printReceiptBluetooth(rawText: string): Promise<void> {
+type BleWriteChar = { writeValue: (v: BufferSource) => Promise<void> };
+
+let cachedPrinterChar: BleWriteChar | null = null;
+let cachedPrinterName = '';
+
+export function getConnectedPrinterName(): string {
+  return cachedPrinterChar ? cachedPrinterName : '';
+}
+
+export async function connectBluetoothPrinter(): Promise<string> {
   const nav = navigator as Navigator & {
     bluetooth?: {
       requestDevice: (opts: unknown) => Promise<{
+        name?: string;
+        addEventListener?: (ev: string, fn: () => void) => void;
         gatt?: {
           connect: () => Promise<{
             getPrimaryServices: () => Promise<Array<{
@@ -238,11 +248,17 @@ export async function printReceiptBluetooth(rawText: string): Promise<void> {
     ],
   });
 
+  device.addEventListener?.('gattserverdisconnected', () => {
+    cachedPrinterChar = null;
+    cachedPrinterName = '';
+    window.dispatchEvent(new CustomEvent('serbabaking:printer-changed'));
+  });
+
   const server = await device.gatt?.connect();
   if (!server) throw new Error('Gagal terhubung ke printer Bluetooth.');
 
   const services = await server.getPrimaryServices();
-  let writeChar: { writeValue: (v: BufferSource) => Promise<void> } | null = null;
+  let writeChar: BleWriteChar | null = null;
   for (const svc of services) {
     const chars = await svc.getCharacteristics();
     for (const ch of chars) {
@@ -254,6 +270,20 @@ export async function printReceiptBluetooth(rawText: string): Promise<void> {
     if (writeChar) break;
   }
   if (!writeChar) throw new Error('Karakteristik write printer Bluetooth tidak ditemukan.');
+
+  cachedPrinterChar = writeChar;
+  cachedPrinterName = device.name || 'Printer Bluetooth';
+  window.dispatchEvent(new CustomEvent('serbabaking:printer-changed'));
+  return cachedPrinterName;
+}
+
+/** Cetak teks struk (termasuk tag <<ARABIC>>...<<END>>) ke printer thermal Bluetooth ESC/POS */
+export async function printReceiptBluetooth(rawText: string): Promise<void> {
+  if (!cachedPrinterChar) {
+    await connectBluetoothPrinter();
+  }
+  const writeChar = cachedPrinterChar;
+  if (!writeChar) throw new Error('Printer Bluetooth belum terhubung.');
 
   const encoder = new TextEncoder();
   const cleaned = cleanThermalText(rawText);
@@ -285,6 +315,6 @@ export async function printReceiptBluetooth(rawText: string): Promise<void> {
     await writeBleChunks(writeChar, encoder.encode(tail));
   }
 
-  // Akhiri cetakan hanya dengan 2x Line Feed (hemat kertas)
-  await writeBleChunks(writeChar, new Uint8Array([0x0a, 0x0a]));
+  // Feed 4x Line Feed agar tulisan Arab naik melewati pemotong kertas dan tidak terpotong
+  await writeBleChunks(writeChar, new Uint8Array([0x0a, 0x0a, 0x0a, 0x0a]));
 }
