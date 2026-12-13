@@ -17,6 +17,7 @@ import { KelolaMasukPage } from './pages/KelolaMasukPage';
 import { KelolaKeluarPage } from './pages/KelolaKeluarPage';
 import { KelolaJualanOnlinePage } from './pages/KelolaJualanOnlinePage';
 import { KelolaOutletPage } from './pages/KelolaOutletPage';
+import { KelolaQrisPage } from './pages/KelolaQrisPage';
 import { KelolaStrukPage } from './pages/KelolaStrukPage';
 import { connectBluetoothPrinter, getConnectedPrinterName } from './lib/receipt-printer';
 import { KehilanganPage } from './pages/KehilanganPage';
@@ -57,6 +58,7 @@ const ADMIN_NAV: Array<{ id: NavTab; fullLabel: string; icon: IconName }> = [
   { id: 'admin-riwayat-kasir', fullLabel: 'Kelola Riwayat Kasir', icon: 'printer' },
   { id: 'admin-online', fullLabel: 'Kelola Jualan Online', icon: 'chart' },
   { id: 'admin-outlet', fullLabel: 'Kelola Outlet', icon: 'package' },
+  { id: 'admin-qris', fullLabel: 'Atur QRIS', icon: 'barcode' },
   { id: 'admin-struk', fullLabel: 'Kelola Struk', icon: 'printer' },
   { id: 'audit', fullLabel: 'Audit Stok (Opname)', icon: 'check' },
   { id: 'master', fullLabel: 'Kelola Kategori & Satuan', icon: 'layers' },
@@ -80,6 +82,7 @@ const PAGE_TITLES: Record<NavTab, string> = {
   'admin-keluar': 'Kelola Barang Keluar',
   'admin-online': 'Kelola Jualan Online',
   'admin-outlet': 'Kelola Outlet',
+  'admin-qris': 'Atur QRIS',
   'admin-struk': 'Kelola Struk',
   'admin-kasir': 'Kelola Barang Keluar',
   'admin-riwayat-kasir': 'Kelola Riwayat Kasir',
@@ -314,6 +317,7 @@ export function App() {
         {tab === 'admin-riwayat-kasir' && owner && <RiwayatKasirPage user={user} adminMode />}
         {tab === 'admin-online' && owner && <KelolaJualanOnlinePage />}
         {tab === 'admin-outlet' && owner && <KelolaOutletPage />}
+        {tab === 'admin-qris' && owner && <KelolaQrisPage />}
         {tab === 'admin-struk' && owner && <KelolaStrukPage />}
         {tab === 'audit' && owner && <OpnamePage user={user} />}
         {tab === 'laporan' && owner && <LaporanPage user={user} />}

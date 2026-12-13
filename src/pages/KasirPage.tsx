@@ -25,7 +25,9 @@ import {
 } from '../lib/receipt-printer';
 
 import type { OutletStore } from './KelolaOutletPage';
+import { QrSvgPreview, type QrisConfig } from './KelolaQrisPage';
 import type { StoreReceiptConfig } from './KelolaStrukPage';
+import { buildDynamicQris } from '../lib/qris';
 
 interface CartLine {
   product: Product;
@@ -56,6 +58,7 @@ export function KasirPage({ user }: KasirPageProps) {
   const [outlets, setOutlets] = useState<OutletStore[]>([]);
   const [selectedOutletId, setSelectedOutletId] = useState('offline-utama');
   const [receiptConfigs, setReceiptConfigs] = useState<Record<string, StoreReceiptConfig>>({});
+  const [qrisConfigs, setQrisConfigs] = useState<Record<string, QrisConfig>>({});
   const [discount, setDiscount] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('tunai');
   const [paidAmount, setPaidAmount] = useState('');
@@ -85,9 +88,10 @@ export function KasirPage({ user }: KasirPageProps) {
     setProducts(p); setBarcodes(b); setProductUnits(pu);
     setUnits(u); setCategories(c); setCustomers(cust); setStockMap(stocks);
 
-    const [offSetting, cfgSetting] = await Promise.all([
+    const [offSetting, cfgSetting, qrisSetting] = await Promise.all([
       db.settings.get('offline_stores'),
       db.settings.get('receipt_configs'),
+      db.settings.get('qris_configs'),
     ]);
     let parsedOutlets: OutletStore[] = [
       { id: 'offline-utama', name: 'Serba Baking Mitarasa' },
@@ -107,6 +111,13 @@ export function KasirPage({ user }: KasirPageProps) {
     if (cfgSetting?.value) {
       try {
         setReceiptConfigs(JSON.parse(cfgSetting.value) as Record<string, StoreReceiptConfig>);
+      } catch {
+        // default
+      }
+    }
+    if (qrisSetting?.value) {
+      try {
+        setQrisConfigs(JSON.parse(qrisSetting.value) as Record<string, QrisConfig>);
       } catch {
         // default
       }
@@ -609,7 +620,7 @@ export function KasirPage({ user }: KasirPageProps) {
               <div class="text-lg font-extrabold tracking-tight">{formatRupiah(total)}</div>
             </div>
             <button type="button"
-              onClick={() => { if (!paidAmount) setPaidAmount(total > 0 ? formatRibuan(total) : ''); setPaymentSheetOpen(true); }}
+              onClick={() => setPaymentSheetOpen(true)}
               class="min-h-[44px] px-6 rounded-xl bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-white font-bold text-sm cursor-pointer transition"
             >
               Bayar
@@ -656,9 +667,15 @@ export function KasirPage({ user }: KasirPageProps) {
 
             <div>
               <label class="block text-xs font-bold uppercase tracking-wide text-stone-500 mb-2">Metode Pembayaran</label>
-              <div class="grid grid-cols-4 gap-2">
-                {(['tunai', 'qris', 'transfer', 'kasbon'] as PaymentMethod[]).map((m) => (
-                  <button key={m} type="button" onClick={() => setPaymentMethod(m)}
+              <div class="grid grid-cols-3 gap-2">
+                {(['tunai', 'qris', 'transfer'] as PaymentMethod[]).map((m) => (
+                  <button key={m} type="button"
+                    onClick={() => {
+                      setPaymentMethod(m);
+                      if (m === 'qris' || m === 'transfer') {
+                        setPaidAmount(total > 0 ? formatRibuan(total) : '');
+                      }
+                    }}
                     class={`min-h-[44px] rounded-xl text-xs font-bold uppercase cursor-pointer transition ${
                       paymentMethod === m ? 'bg-amber-700 text-white shadow-sm' : 'bg-stone-100 text-stone-700'
                     }`}>
@@ -667,6 +684,30 @@ export function KasirPage({ user }: KasirPageProps) {
                 ))}
               </div>
             </div>
+
+            {paymentMethod === 'qris' && (() => {
+              const qrisCfg = qrisConfigs[selectedOutletId];
+              const dynamicCode = qrisCfg?.payload ? buildDynamicQris(qrisCfg.payload, total) : '';
+              return (
+                <div class="rounded-2xl bg-stone-50 border border-stone-200 p-4 text-center space-y-2">
+                  {dynamicCode ? (
+                    <>
+                      <div class="text-xs font-extrabold text-stone-800">
+                        Scan QRIS Dinamis &bull; {formatRupiah(total)}
+                      </div>
+                      <QrSvgPreview value={dynamicCode} size={200} />
+                      <div class="text-[11px] text-emerald-700 font-semibold">
+                        Nominal otomatis terisi — pelanggan tinggal scan &amp; bayar
+                      </div>
+                    </>
+                  ) : (
+                    <div class="text-xs font-semibold text-amber-800">
+                      QRIS untuk outlet ini belum diatur. Tambahkan foto QRIS di <strong>Menu Admin → Atur QRIS</strong>.
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {paymentMethod === 'tunai' && (
               <div class="space-y-2">
@@ -779,12 +820,16 @@ export function KasirPage({ user }: KasirPageProps) {
                     dateText: formatDateTime(receiptSale.sale.sold_at),
                     invoiceNo: receiptSale.sale.invoice_no,
                     cashierName: user.name,
+                    customerName: receiptSale.customerName,
                     items: receiptSale.lines.map((l) => ({
                       name: l.product.name,
                       qtyText: `${formatQty(l.qty)} ${l.unitName}`,
                       subtotalText: formatRupiah(l.qty * l.sellPrice),
                     })),
                     totalText: formatRupiah(receiptSale.sale.total),
+                    paymentLabel: `Bayar (${receiptSale.sale.payment_method.toUpperCase()})`,
+                    paidText: formatRupiah(receiptSale.sale.paid_amount),
+                    changeText: formatRupiah(receiptSale.sale.change_amount),
                     footerNote: footerText,
                     paperSize,
                   });

@@ -24,6 +24,7 @@ export type NavTab =
   | 'admin-keluar'
   | 'admin-online'
   | 'admin-outlet'
+  | 'admin-qris'
   | 'admin-struk'
   | 'admin-kasir'
   | 'admin-riwayat-kasir'

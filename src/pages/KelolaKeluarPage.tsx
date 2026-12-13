@@ -39,7 +39,7 @@ export function KelolaKeluarPage({ user }: KelolaKeluarPageProps) {
     userMap.set(user.id, user);
 
     const mapped: OutgoingRow[] = movs
-      .filter((m) => m.ref_type === 'keluar' || (m.type === 'out' && m.qty_base < 0))
+      .filter((m) => m.ref_type === 'keluar' || (m.type === 'out' && m.qty_base < 0 && m.ref_type !== 'sale'))
       .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
       .map((m) => {
         const prod = prodMap.get(m.product_id);

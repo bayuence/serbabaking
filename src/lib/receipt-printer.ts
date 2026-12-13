@@ -24,9 +24,13 @@ export interface ReceiptPrintData {
   phone?: string;
   dateText: string;
   cashierName?: string;
+  customerName?: string;
   invoiceNo?: string;
   items: ReceiptItemLine[];
   totalText?: string;
+  paymentLabel?: string;
+  paidText?: string;
+  changeText?: string;
   note?: string;
   footerNote?: string;
   paperSize?: '58mm' | '80mm';
@@ -107,6 +111,9 @@ export function buildReceiptText(data: ReceiptPrintData): string {
   if (data.showCashier !== false && data.cashierName) {
     out.push(formatItemLine('Petugas', data.cashierName, width));
   }
+  if (data.customerName) {
+    out.push(formatItemLine('Pelanggan', data.customerName, width));
+  }
   out.push(sep);
 
   // Item 1 baris sejajar (nama + qty di kiri, subtotal di kanan)
@@ -122,6 +129,12 @@ export function buildReceiptText(data: ReceiptPrintData): string {
   if (data.showPrice !== false && data.totalText) {
     out.push(sep);
     out.push(formatItemLine('TOTAL', data.totalText, width));
+    if (data.paidText) {
+      out.push(formatItemLine(data.paymentLabel || 'Bayar', data.paidText, width));
+    }
+    if (data.changeText) {
+      out.push(formatItemLine('Kembali', data.changeText, width));
+    }
   }
 
   if (data.showNote !== false && data.note) {
