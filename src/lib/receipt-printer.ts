@@ -14,6 +14,7 @@ export const ARABIC_TAG_END = '<<END>>';
 export interface ReceiptItemLine {
   name: string;
   qtyText: string;
+  unitPriceText?: string;
   subtotalText?: string;
   sku?: string;
 }
@@ -116,11 +117,15 @@ export function buildReceiptText(data: ReceiptPrintData): string {
   }
   out.push(sep);
 
-  // Item 1 baris sejajar (nama + qty di kiri, subtotal di kanan)
+  // Item: baris 1 = nama barang, baris 2 = jumlah x harga (kiri) & subtotal (kanan)
   for (const item of data.items) {
-    const label = item.qtyText ? `${item.name} (${item.qtyText})` : item.name;
-    const right = data.showPrice !== false && item.subtotalText ? item.subtotalText : '';
-    out.push(formatItemLine(label, right, width));
+    out.push(cleanThermalText(item.name).slice(0, width));
+    if (data.showPrice !== false && item.subtotalText) {
+      const detail = item.unitPriceText ? `${item.qtyText} x ${item.unitPriceText}` : item.qtyText;
+      out.push(formatItemLine(detail, item.subtotalText, width));
+    } else if (item.qtyText) {
+      out.push(cleanThermalText(item.qtyText).slice(0, width));
+    }
     if (data.showSku && item.sku) {
       out.push(cleanThermalText(item.sku).slice(0, width));
     }

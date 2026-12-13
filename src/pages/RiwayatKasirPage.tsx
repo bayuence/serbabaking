@@ -218,6 +218,7 @@ export function RiwayatKasirPage({ user, adminMode = false }: RiwayatKasirPagePr
                         items: items.map((r) => ({
                           name: r.productName,
                           qtyText: `${formatQty(Number(r.item.qty) || 0)} ${r.unitName}`,
+                          unitPriceText: formatRupiah(Number(r.item.sell_price) || 0),
                           subtotalText: formatRupiah((Number(r.item.qty) || 0) * (Number(r.item.sell_price) || 0)),
                         })),
                         totalText: formatRupiah(sale.total),

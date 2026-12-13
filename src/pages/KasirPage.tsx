@@ -774,13 +774,14 @@ export function KasirPage({ user }: KasirPageProps) {
                 <div class="text-xs text-stone-500">{formatDateTime(receiptSale.sale.sold_at)}</div>
                 <div class="text-xs text-stone-500">Pelanggan: {receiptSale.customerName}</div>
               </div>
-              <div class="space-y-1 border-b border-dashed border-stone-300 pb-2.5">
+              <div class="space-y-1.5 border-b border-dashed border-stone-300 pb-2.5">
                 {receiptSale.lines.map((l, i) => (
-                  <div key={i} class="flex justify-between items-baseline gap-2 text-xs">
-                    <span class="font-semibold text-stone-900 truncate">
-                      {l.product.name} ({formatQty(l.qty)} {l.unitName})
-                    </span>
-                    <span class="font-semibold shrink-0">{formatRupiah(l.qty * l.sellPrice)}</span>
+                  <div key={i} class="text-xs space-y-0.5">
+                    <div class="font-semibold text-stone-900">{l.product.name}</div>
+                    <div class="flex justify-between items-baseline gap-2 text-stone-600">
+                      <span>{formatQty(l.qty)} {l.unitName} &times; {formatRupiah(l.sellPrice)}</span>
+                      <span class="font-semibold text-stone-900 shrink-0">{formatRupiah(l.qty * l.sellPrice)}</span>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -824,6 +825,7 @@ export function KasirPage({ user }: KasirPageProps) {
                     items: receiptSale.lines.map((l) => ({
                       name: l.product.name,
                       qtyText: `${formatQty(l.qty)} ${l.unitName}`,
+                      unitPriceText: formatRupiah(l.sellPrice),
                       subtotalText: formatRupiah(l.qty * l.sellPrice),
                     })),
                     totalText: formatRupiah(receiptSale.sale.total),
