@@ -15,6 +15,7 @@ import type {
 } from '../types/models';
 import { Icon } from '../components/Icon';
 import { Scanner } from '../components/Scanner';
+import { KasirPage } from './KasirPage';
 
 interface KeluarPageProps {
   user: User;
@@ -382,7 +383,7 @@ export function KeluarPage({ user }: KeluarPageProps) {
               : 'text-stone-600 hover:bg-stone-50'
           }`}
         >
-          Pengeluaran Gudang
+          <span>Kasir Toko</span>
         </button>
         <button
           type="button"
@@ -397,7 +398,11 @@ export function KeluarPage({ user }: KeluarPageProps) {
         </button>
       </div>
 
-      {/* Form Pengambil, Divisi / Toko Online, Waktu, Cari/Scan & Daftar Barang Keluar */}
+      {keluarMode === 'gudang' ? (
+        <KasirPage user={user} />
+      ) : (
+        <>
+      {/* Form Pengambil, Toko Online, Waktu, Cari/Scan & Daftar Barang Keluar */}
       <form onSubmit={handleSubmit} class="bg-white rounded-2xl border border-stone-100 shadow-[0_1px_3px_rgba(0,0,0,0.05)] p-4 space-y-3.5">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div class="relative">
@@ -781,6 +786,8 @@ export function KeluarPage({ user }: KeluarPageProps) {
           </div>
         )}
       </div>
+      </>
+      )}
     </div>
   );
 }

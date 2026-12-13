@@ -40,6 +40,9 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
   const [auditNote, setAuditNote] = useState('');
   const [auditError, setAuditError] = useState('');
   const [auditSaving, setAuditSaving] = useState(false);
+  const [displayQtyInput, setDisplayQtyInput] = useState('');
+  const [displaySaving, setDisplaySaving] = useState(false);
+  const [displaySavedMsg, setDisplaySavedMsg] = useState(false);
 
   const [editing, setEditing] = useState<Product | null>(null);
   const [showForm, setShowForm] = useState(false);
@@ -51,8 +54,14 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
   const [formBuyPrice, setFormBuyPrice] = useState('0');
   const [formSellPrice, setFormSellPrice] = useState('0');
   const [formBulkUnitId, setFormBulkUnitId] = useState('');
+  const [formHasBulk, setFormHasBulk] = useState(false);
+  const [formBulkTargetUnitId, setFormBulkTargetUnitId] = useState('');
+  const [formBulkFactor, setFormBulkFactor] = useState('12');
   const [formBulkBuyPrice, setFormBulkBuyPrice] = useState('');
   const [formBulkSellPrice, setFormBulkSellPrice] = useState('');
+  const [formBulkBarcode, setFormBulkBarcode] = useState('');
+  const [scanFieldTarget, setScanFieldTarget] = useState<'unit' | 'bulk' | null>(null);
+  const [formStockQty, setFormStockQty] = useState('');
   const [formMinStock, setFormMinStock] = useState('5');
   const [formNewBarcode, setFormNewBarcode] = useState('');
 
@@ -109,9 +118,41 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
     setAuditLostQty('');
     setAuditNote('');
     setAuditError('');
+    setDisplayQtyInput(String(p.display_qty ?? 0));
+    setDisplaySavedMsg(false);
     const movs = await db.stock_movements
       .where('product_id').equals(p.id).reverse().sortBy('created_at');
     setMovements(movs.reverse());
+  };
+
+  const handleSaveDisplayQty = async (e: Event) => {
+    e.preventDefault();
+    if (!stockCardProduct) return;
+    const total = stockMap[stockCardProduct.id] ?? 0;
+    const parsed = Math.max(0, Math.min(total, parseFloat(displayQtyInput) || 0));
+    setDisplaySaving(true);
+    try {
+      await db.products.update(stockCardProduct.id, {
+        display_qty: parsed,
+        updated_at: new Date().toISOString(),
+        updated_by: user.id,
+      });
+      await logAudit({
+        userId: user.id,
+        action: 'edit',
+        entity: 'display_qty',
+        entityId: stockCardProduct.id,
+        detail: `Atur stok display ${stockCardProduct.name}: ${formatQty(parsed)} (Gudang: ${formatQty(Math.max(0, total - parsed))})`,
+      });
+      setStockCardProduct({ ...stockCardProduct, display_qty: parsed });
+      setDisplayQtyInput(String(parsed));
+      setDisplaySavedMsg(true);
+      setTimeout(() => setDisplaySavedMsg(false), 2000);
+      await loadData();
+      if (navigator.onLine) fullSync({ push: true }).catch(() => {});
+    } finally {
+      setDisplaySaving(false);
+    }
   };
 
   const handleQuickAudit = async (e: Event) => {
@@ -143,26 +184,40 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
   };
 
   const openCreate = () => {
+    const dusUnit = units.find((u) => u.name.toLowerCase() === 'dus') ?? units[0];
     setEditing(null);
     setFormName(''); setFormSku('SBM-' + Date.now().toString().slice(-4));
     setFormBrand(''); setFormCatId(categories[0]?.id ?? '');
     setFormUnitId(units[0]?.id ?? ''); setFormBuyPrice('');
     setFormSellPrice('');
-    setFormBulkUnitId(''); setFormBulkBuyPrice(''); setFormBulkSellPrice('');
+    setFormBulkUnitId('');
+    setFormHasBulk(false);
+    setFormBulkTargetUnitId(dusUnit?.id ?? '');
+    setFormBulkFactor('12');
+    setFormBulkBuyPrice(''); setFormBulkSellPrice(''); setFormBulkBarcode('');
+    setScanFieldTarget(null);
+    setFormStockQty('0');
     setFormMinStock('5'); setFormNewBarcode('2000' + Date.now().toString().slice(-9));
     setShowForm(true);
   };
 
   const openEdit = (p: Product) => {
     const bulk = productUnits.find((pu) => pu.product_id === p.id && pu.factor_to_base > 1);
+    const dusUnit = units.find((u) => u.name.toLowerCase() === 'dus') ?? units.find((u) => u.id !== p.base_unit_id) ?? units[0];
     setEditing(p); setFormName(p.name); setFormSku(p.sku);
     setFormBrand(p.brand); setFormCatId(p.category_id);
     setFormUnitId(p.base_unit_id);
     setFormBuyPrice(p.buy_price_last > 0 ? formatRibuan(p.buy_price_last) : '');
     setFormSellPrice(p.sell_price > 0 ? formatRibuan(p.sell_price) : '');
     setFormBulkUnitId(bulk?.id ?? '');
+    setFormHasBulk(!!bulk);
+    setFormBulkTargetUnitId(bulk?.unit_id ?? dusUnit?.id ?? '');
+    setFormBulkFactor(bulk ? String(bulk.factor_to_base) : '12');
     setFormBulkBuyPrice(bulk?.buy_price && bulk.buy_price > 0 ? formatRibuan(bulk.buy_price) : '');
     setFormBulkSellPrice(bulk?.sell_price && bulk.sell_price > 0 ? formatRibuan(bulk.sell_price) : '');
+    setFormBulkBarcode('');
+    setScanFieldTarget(null);
+    setFormStockQty(String(stockMap[p.id] ?? 0));
     setFormMinStock(String(p.min_stock)); setFormNewBarcode('');
     setShowForm(true);
   };
@@ -181,25 +236,27 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
     e.preventDefault();
     if (!formName.trim() || isSellBelowBuy || isBulkSellBelowBuy) return;
     const nowIso = new Date().toISOString();
+    let targetProductId = editing?.id ?? newId();
+    const buyNum = owner ? parseRibuan(formBuyPrice) : (editing?.buy_price_last ?? 0);
+    const sellNum = parseRibuan(formSellPrice);
+    const bulkFactorNum = Math.max(2, parseFloat(formBulkFactor) || 12);
+
     if (editing) {
       await db.products.update(editing.id, {
         name: formName.trim(), sku: formSku.trim(), brand: formBrand.trim(),
         category_id: formCatId, base_unit_id: formUnitId,
-        buy_price_last: owner ? parseRibuan(formBuyPrice) : editing.buy_price_last,
-        sell_price: parseRibuan(formSellPrice),
+        buy_price_last: buyNum,
+        sell_price: sellNum,
         min_stock: Number(formMinStock) || 0,
         updated_at: nowIso,
         updated_by: user.id,
       });
-      if (formBulkUnitId && owner) {
-        await db.product_units.update(formBulkUnitId, {
-          buy_price: bulkBuyNum,
-          sell_price: bulkSellNum,
-        });
-      }
       if (formNewBarcode.trim()) {
+        const cleanBc = formNewBarcode.trim();
+        const dup = await db.product_barcodes.where('barcode').equals(cleanBc).toArray();
+        for (const d of dup) await db.product_barcodes.delete(d.id);
         await db.product_barcodes.add({
-          id: newId(), product_id: editing.id, barcode: formNewBarcode.trim(),
+          id: newId(), product_id: editing.id, barcode: cleanBc,
           unit_id: formUnitId, qty_per_scan: 1,
         });
       }
@@ -208,15 +265,14 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
         action: 'edit',
         entity: 'product',
         entityId: editing.id,
-        detail: `Edit produk ${formName.trim()} (jual Rp ${formatRibuan(parseRibuan(formSellPrice))})`,
+        detail: `Edit produk ${formName.trim()} (jual Rp ${formatRibuan(sellNum)})`,
       });
     } else {
-      const id = newId();
       await db.products.add({
-        id, sku: formSku.trim() || 'SBM-' + Date.now().toString().slice(-5),
+        id: targetProductId, sku: formSku.trim() || 'SBM-' + Date.now().toString().slice(-5),
         name: formName.trim(), brand: formBrand.trim(), category_id: formCatId,
-        base_unit_id: formUnitId, buy_price_last: parseRibuan(formBuyPrice),
-        sell_price: parseRibuan(formSellPrice), wholesale_price: 0,
+        base_unit_id: formUnitId, buy_price_last: buyNum,
+        sell_price: sellNum, wholesale_price: 0,
         min_stock: Number(formMinStock) || 5, track_expiry: true, active: true,
         created_at: nowIso,
         updated_at: nowIso,
@@ -224,7 +280,7 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
       });
       if (formNewBarcode.trim()) {
         await db.product_barcodes.add({
-          id: newId(), product_id: id, barcode: formNewBarcode.trim(),
+          id: newId(), product_id: targetProductId, barcode: formNewBarcode.trim(),
           unit_id: formUnitId, qty_per_scan: 1,
         });
       }
@@ -232,12 +288,136 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
         userId: user.id,
         action: 'tambah',
         entity: 'product',
-        entityId: id,
+        entityId: targetProductId,
         detail: `Tambah produk baru ${formName.trim()}`,
       });
     }
+
+    // Kelola kemasan besar (bisa ubah Eceran <-> Kemasan Besar & Eceran kapan saja)
+    if (owner) {
+      if (formHasBulk && formBulkTargetUnitId && formBulkTargetUnitId !== formUnitId) {
+        if (formBulkUnitId) {
+          await db.product_units.update(formBulkUnitId, {
+            unit_id: formBulkTargetUnitId,
+            factor_to_base: bulkFactorNum,
+            buy_price: bulkBuyNum,
+            sell_price: bulkSellNum,
+          });
+        } else {
+          await db.product_units.put({
+            id: newId(),
+            product_id: targetProductId,
+            unit_id: formBulkTargetUnitId,
+            factor_to_base: bulkFactorNum,
+            buy_price: bulkBuyNum,
+            sell_price: bulkSellNum,
+          });
+        }
+        if (formBulkBarcode.trim()) {
+          const cleanBulkBc = formBulkBarcode.trim();
+          const dup = await db.product_barcodes.where('barcode').equals(cleanBulkBc).toArray();
+          for (const d of dup) await db.product_barcodes.delete(d.id);
+          await db.product_barcodes.add({
+            id: newId(),
+            product_id: targetProductId,
+            barcode: cleanBulkBc,
+            unit_id: formBulkTargetUnitId,
+            qty_per_scan: bulkFactorNum,
+          });
+        }
+        // Sinkronkan semua barcode kemasan besar yang sudah ada ke unit & isi terbaru
+        const existingBulkBcs = await db.product_barcodes
+          .where('product_id').equals(targetProductId)
+          .filter((b) => b.unit_id !== formUnitId)
+          .toArray();
+        for (const b of existingBulkBcs) {
+          await db.product_barcodes.update(b.id, {
+            unit_id: formBulkTargetUnitId,
+            qty_per_scan: bulkFactorNum,
+          });
+        }
+      } else if (!formHasBulk) {
+        if (formBulkUnitId) {
+          await db.product_units.delete(formBulkUnitId);
+        }
+        // Bersihkan barcode kemasan besar lama agar tidak membingungkan saat di-scan
+        const staleBulkBcs = await db.product_barcodes
+          .where('product_id').equals(targetProductId)
+          .filter((b) => b.unit_id !== formUnitId)
+          .toArray();
+        for (const b of staleBulkBcs) {
+          await db.product_barcodes.delete(b.id);
+        }
+      }
+
+      // Penyesuaian stok langsung dari Master Barang
+      const desiredStock = parseFloat(formStockQty);
+      if (!isNaN(desiredStock) && desiredStock >= 0) {
+        const currentStock = editing ? (stockMap[editing.id] ?? 0) : 0;
+        const diff = desiredStock - currentStock;
+        if (Math.abs(diff) > 0.0001) {
+          if (diff > 0) {
+            const batchId = newId();
+            await db.stock_batches.add({
+              id: batchId,
+              product_id: targetProductId,
+              batch_no: `ADJ-${Date.now().toString().slice(-5)}`,
+              qty_remaining_base: diff,
+              buy_price: buyNum,
+            });
+            await db.stock_movements.add({
+              id: newId(),
+              product_id: targetProductId,
+              batch_id: batchId,
+              type: 'adjust',
+              qty_base: diff,
+              ref_type: 'master_edit',
+              ref_id: targetProductId,
+              reason: `Penyesuaian stok Master Barang (${formatQty(currentStock)} -> ${formatQty(desiredStock)})`,
+              created_by: user.id,
+              created_at: nowIso,
+              synced: false,
+            });
+          } else {
+            let rem = Math.abs(diff);
+            const prodBatches = sortBatchesFEFO(
+              await db.stock_batches.where('product_id').equals(targetProductId).filter((b) => b.qty_remaining_base > 0).toArray()
+            );
+            for (const b of prodBatches) {
+              if (rem <= 0) break;
+              const take = Math.min(b.qty_remaining_base, rem);
+              await db.stock_batches.update(b.id, { qty_remaining_base: b.qty_remaining_base - take });
+              rem -= take;
+            }
+            await db.stock_movements.add({
+              id: newId(),
+              product_id: targetProductId,
+              type: 'adjust',
+              qty_base: diff,
+              ref_type: 'master_edit',
+              ref_id: targetProductId,
+              reason: `Penyesuaian stok Master Barang (${formatQty(currentStock)} -> ${formatQty(desiredStock)})`,
+              created_by: user.id,
+              created_at: nowIso,
+              synced: false,
+            });
+          }
+          await logAudit({
+            userId: user.id,
+            action: 'adjust',
+            entity: 'stock',
+            entityId: targetProductId,
+            detail: `Ubah stok ${formName.trim()} dari ${formatQty(currentStock)} menjadi ${formatQty(desiredStock)}`,
+          });
+        }
+      }
+    }
+
     setShowForm(false);
     await loadData();
+    if (navigator.onLine) {
+      fullSync({ push: true }).catch(() => {});
+    }
   };
 
   const handleDeleteProduct = async (p: Product) => {
@@ -360,7 +540,10 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
         ))}
       </div>
 
-      <p className="text-xs text-stone-500 px-1">{filtered.length} barang ditemukan</p>
+      <div className="flex items-center justify-between gap-2 px-1">
+        <p className="text-xs text-stone-500">{filtered.length} barang ditemukan</p>
+        <p className="text-[11px] text-stone-400">Scan / ketuk Stok untuk audit &amp; atur Display</p>
+      </div>
 
       {/* Product Cards */}
       <div className="space-y-2.5">
@@ -618,26 +801,164 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
                   Harga jual eceran tidak boleh lebih rendah dari harga beli (Rp {formatRibuan(effectiveBuyPrice)}).
                 </div>
               )}
-              {formBulkUnitId && owner && (
-                <div className="grid grid-cols-2 gap-2.5 rounded-xl bg-amber-50/70 border border-amber-200 p-2.5">
-                  <div>
-                    <label className="block text-[11px] font-bold text-amber-900 mb-1">Harga Beli Kemasan Besar (Rp)</label>
-                    <input type="text" inputMode="numeric" value={formBulkBuyPrice} placeholder="0"
-                      onInput={(e) => {
-                        const num = parseRibuan((e.target as HTMLInputElement).value);
-                        setFormBulkBuyPrice(num ? formatRibuan(num) : '');
+              <div>
+                <label className="block text-xs font-bold text-stone-600 mb-1">
+                  {editing ? 'Tambah Barcode Eceran' : 'Barcode Eceran'} ({unitMap.get(formUnitId)?.name ?? 'eceran'})
+                </label>
+                <div className="flex gap-1.5">
+                  <input type="text" value={formNewBarcode}
+                    onInput={(e) => setFormNewBarcode((e.target as HTMLInputElement).value)}
+                    placeholder="Scan / ketik barcode eceran..." className="flex-1 min-w-0 min-h-[44px] px-3 rounded-xl bg-stone-50 border border-stone-200 font-mono text-sm" />
+                  <button
+                    type="button"
+                    onClick={() => setScanFieldTarget((t) => (t === 'unit' ? null : 'unit'))}
+                    className={`px-3 min-h-[44px] rounded-xl font-bold text-xs flex items-center gap-1 shrink-0 cursor-pointer ${
+                      scanFieldTarget === 'unit' ? 'bg-rose-600 text-white' : 'bg-stone-800 text-white'
+                    }`}
+                    aria-label="Scan barcode eceran"
+                  >
+                    <Icon name={scanFieldTarget === 'unit' ? 'close' : 'barcode'} className="w-4 h-4" />
+                    <span>{scanFieldTarget === 'unit' ? 'Tutup' : 'Scan'}</span>
+                  </button>
+                </div>
+                {scanFieldTarget === 'unit' && (
+                  <div className="mt-2 bg-stone-50 rounded-xl border border-stone-200 p-2">
+                    <Scanner
+                      autoStartCamera
+                      onScan={(code) => {
+                        setFormNewBarcode(code);
+                        setScanFieldTarget(null);
                       }}
-                      className="w-full min-h-[44px] px-2.5 rounded-xl bg-white border border-amber-200 text-sm font-semibold" />
+                      placeholder="Arahkan ke barcode eceran..."
+                    />
                   </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-amber-900 mb-1">Harga Jual Kemasan Besar (Rp)</label>
-                    <input type="text" inputMode="numeric" value={formBulkSellPrice} placeholder="0"
-                      onInput={(e) => {
-                        const num = parseRibuan((e.target as HTMLInputElement).value);
-                        setFormBulkSellPrice(num ? formatRibuan(num) : '');
+                )}
+              </div>
+              {owner && (
+                <div className="rounded-xl bg-amber-50/70 border border-amber-200 p-3 space-y-2.5">
+                  <div className="text-[11px] font-bold text-amber-900 uppercase">Mode Kemasan Barang</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setFormHasBulk(false)}
+                      className={`min-h-[38px] rounded-xl text-xs font-bold border cursor-pointer transition ${
+                        !formHasBulk ? 'bg-amber-700 border-amber-700 text-white' : 'bg-white border-amber-200 text-amber-900'
+                      }`}
+                    >
+                      Satuan / Eceran Saja
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFormHasBulk(true);
+                        const f = Math.max(2, parseFloat(formBulkFactor) || 12);
+                        const b = parseRibuan(formBuyPrice);
+                        const s = parseRibuan(formSellPrice);
+                        if (!parseRibuan(formBulkBuyPrice) && b > 0) setFormBulkBuyPrice(formatRibuan(b * f));
+                        if (!parseRibuan(formBulkSellPrice) && s > 0) setFormBulkSellPrice(formatRibuan(s * f));
                       }}
-                      className="w-full min-h-[44px] px-2.5 rounded-xl bg-white border border-amber-200 text-sm font-semibold" />
+                      className={`min-h-[38px] rounded-xl text-xs font-bold border cursor-pointer transition ${
+                        formHasBulk ? 'bg-amber-700 border-amber-700 text-white' : 'bg-white border-amber-200 text-amber-900'
+                      }`}
+                    >
+                      Kemasan Besar &amp; Eceran
+                    </button>
                   </div>
+                  {formHasBulk && (
+                    <div className="space-y-2.5 pt-1">
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] font-bold text-amber-900 mb-1">Kemasan Besar</label>
+                          <select
+                            value={formBulkTargetUnitId}
+                            onChange={(e) => setFormBulkTargetUnitId((e.target as HTMLSelectElement).value)}
+                            className="w-full min-h-[42px] px-2.5 rounded-xl bg-white border border-amber-200 text-sm font-semibold"
+                          >
+                            {units.filter((u) => u.id !== formUnitId).map((u) => (
+                              <option key={u.id} value={u.id}>{u.name}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-amber-900 mb-1">
+                            Isi per Kemasan ({unitMap.get(formUnitId)?.name ?? 'pcs'})
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            min={2}
+                            value={formBulkFactor}
+                            onInput={(e) => {
+                              const val = (e.target as HTMLInputElement).value;
+                              setFormBulkFactor(val);
+                              const f = parseFloat(val);
+                              const bb = parseRibuan(formBulkBuyPrice);
+                              if (f >= 2 && bb > 0) {
+                                setFormBuyPrice(formatRibuan(Math.round(bb / f)));
+                              }
+                            }}
+                            className="w-full min-h-[42px] px-2.5 rounded-xl bg-white border border-amber-200 text-sm font-semibold"
+                          />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] font-bold text-amber-900 mb-1">Harga Beli Kemasan (Rp)</label>
+                          <input type="text" inputMode="numeric" value={formBulkBuyPrice} placeholder="0"
+                            onInput={(e) => {
+                              const num = parseRibuan((e.target as HTMLInputElement).value);
+                              setFormBulkBuyPrice(num ? formatRibuan(num) : '');
+                              const f = Math.max(2, parseFloat(formBulkFactor) || 12);
+                              if (num > 0) setFormBuyPrice(formatRibuan(Math.round(num / f)));
+                            }}
+                            className="w-full min-h-[42px] px-2.5 rounded-xl bg-white border border-amber-200 text-sm font-semibold" />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-amber-900 mb-1">Harga Jual Kemasan (Rp)</label>
+                          <input type="text" inputMode="numeric" value={formBulkSellPrice} placeholder="0"
+                            onInput={(e) => {
+                              const num = parseRibuan((e.target as HTMLInputElement).value);
+                              setFormBulkSellPrice(num ? formatRibuan(num) : '');
+                            }}
+                            className="w-full min-h-[42px] px-2.5 rounded-xl bg-white border border-amber-200 text-sm font-semibold" />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-amber-900 mb-1">Tambah Barcode Kemasan Besar (Opsional)</label>
+                        <div className="flex gap-1.5">
+                          <input
+                            type="text"
+                            value={formBulkBarcode}
+                            onInput={(e) => setFormBulkBarcode((e.target as HTMLInputElement).value)}
+                            placeholder="Scan / ketik barcode dus/karung..."
+                            className="flex-1 min-w-0 min-h-[42px] px-2.5 rounded-xl bg-white border border-amber-200 font-mono text-sm"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setScanFieldTarget((t) => (t === 'bulk' ? null : 'bulk'))}
+                            className={`px-3 min-h-[42px] rounded-xl font-bold text-xs flex items-center gap-1 shrink-0 cursor-pointer ${
+                              scanFieldTarget === 'bulk' ? 'bg-rose-600 text-white' : 'bg-amber-700 text-white'
+                            }`}
+                          >
+                            <Icon name={scanFieldTarget === 'bulk' ? 'close' : 'barcode'} className="w-4 h-4" />
+                            <span>{scanFieldTarget === 'bulk' ? 'Tutup' : 'Scan'}</span>
+                          </button>
+                        </div>
+                        {scanFieldTarget === 'bulk' && (
+                          <div className="mt-2 bg-white rounded-xl border border-amber-300 p-2">
+                            <Scanner
+                              autoStartCamera
+                              onScan={(code) => {
+                                setFormBulkBarcode(code);
+                                setScanFieldTarget(null);
+                              }}
+                              placeholder="Arahkan ke barcode kemasan besar..."
+                            />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
               {isBulkSellBelowBuy && (
@@ -645,22 +966,82 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
                   Harga jual kemasan besar tidak boleh lebih rendah dari harga beli (Rp {formatRibuan(bulkBuyNum)}).
                 </div>
               )}
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-xs font-bold text-stone-600 mb-1">Stok Minimum</label>
-                  <input type="number" min={0} value={formMinStock}
-                    onInput={(e) => setFormMinStock((e.target as HTMLInputElement).value)}
-                    className="w-full min-h-[44px] px-3 rounded-xl bg-stone-50 border border-stone-200" />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-stone-600 mb-1">
-                    {editing ? 'Tambah Barcode' : 'Barcode'}
-                  </label>
-                  <input type="text" value={formNewBarcode}
-                    onInput={(e) => setFormNewBarcode((e.target as HTMLInputElement).value)}
-                    placeholder="Opsional..." className="w-full min-h-[44px] px-3 rounded-xl bg-stone-50 border border-stone-200 font-mono text-sm" />
-                </div>
+              {owner && (() => {
+                const baseName = unitMap.get(formUnitId)?.name ?? 'eceran';
+                const bulkName = unitMap.get(formBulkTargetUnitId)?.name ?? 'dus';
+                const f = Math.max(2, parseFloat(formBulkFactor) || 12);
+                const cur = Math.max(0, parseFloat(formStockQty) || 0);
+                const wholeBulk = formHasBulk ? Math.floor(cur / f) : 0;
+                const remBase = formHasBulk ? cur % f : cur;
+                return (
+                  <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="block text-xs font-bold text-emerald-950">
+                        Stok Saat Ini (dalam {baseName})
+                      </label>
+                      {formHasBulk && (
+                        <span className="text-[11px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full">
+                          = {formatQty(wholeBulk)} {bulkName}{remBase > 0 ? ` + ${formatQty(remBase)} ${baseName}` : ''}
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      type="number"
+                      step="any"
+                      min={0}
+                      value={formStockQty}
+                      onInput={(e) => setFormStockQty((e.target as HTMLInputElement).value)}
+                      className="w-full min-h-[44px] px-3 rounded-xl bg-white border border-emerald-200 text-sm font-extrabold text-emerald-900"
+                    />
+                  </div>
+                );
+              })()}
+              <div>
+                <label className="block text-xs font-bold text-stone-600 mb-1">Stok Minimum ({unitMap.get(formUnitId)?.name ?? 'eceran'})</label>
+                <input type="number" min={0} value={formMinStock}
+                  onInput={(e) => setFormMinStock((e.target as HTMLInputElement).value)}
+                  className="w-full min-h-[44px] px-3 rounded-xl bg-stone-50 border border-stone-200" />
               </div>
+              {editing && (() => {
+                const prodBcs = barcodes.filter((b) => b.product_id === editing.id);
+                if (prodBcs.length === 0) return null;
+                return (
+                  <div className="rounded-xl bg-stone-50 border border-stone-200 p-3 space-y-1.5">
+                    <div className="text-[11px] font-bold text-stone-600">
+                      Barcode Terdaftar ({prodBcs.length})
+                    </div>
+                    {prodBcs.map((bc) => {
+                      const isBase = bc.unit_id === formUnitId;
+                      const uName = unitMap.get(bc.unit_id)?.name ?? (isBase ? 'eceran' : 'kemasan');
+                      return (
+                        <div key={bc.id} className="flex items-center justify-between gap-2 bg-white rounded-lg border border-stone-200/80 px-2.5 py-1.5">
+                          <div className="min-w-0 flex items-center gap-2">
+                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
+                              isBase ? 'bg-teal-50 text-teal-800' : 'bg-amber-100 text-amber-800'
+                            }`}>
+                              {uName}{!isBase && bc.qty_per_scan > 1 ? ` (×${bc.qty_per_scan})` : ''}
+                            </span>
+                            <span className="font-mono text-xs text-stone-800 truncate">{bc.barcode}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (!confirm(`Hapus barcode "${bc.barcode}"?`)) return;
+                              await db.product_barcodes.delete(bc.id);
+                              await loadData();
+                              if (navigator.onLine) fullSync({ push: true }).catch(() => {});
+                            }}
+                            aria-label="Hapus barcode"
+                            className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 flex items-center justify-center shrink-0 cursor-pointer"
+                          >
+                            <Icon name="trash" className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
               <div className="pt-2 grid grid-cols-2 gap-2.5">
                 <button type="button" onClick={() => setShowForm(false)}
                   className="min-h-[48px] rounded-2xl bg-stone-100 font-bold text-sm text-stone-700 cursor-pointer">
@@ -714,6 +1095,18 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
                 type="button"
                 onClick={() => {
                   const p = scanResult.product;
+                  setScanResult(null);
+                  openStockCard(p);
+                }}
+                className="min-h-[46px] rounded-2xl bg-teal-700 text-white font-bold text-sm flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Icon name="layers" className="w-4 h-4" />
+                <span>Atur Display / Audit</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const p = scanResult.product;
                   const unitName = unitMap.get(p.base_unit_id)?.name ?? 'pcs';
                   const bc = barcodes.find((b) => b.product_id === p.id)?.barcode ?? p.sku;
                   setScanResult(null);
@@ -724,21 +1117,21 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
                 <Icon name="printer" className="w-4 h-4" />
                 <span>Cetak Label</span>
               </button>
-              {owner && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const p = scanResult.product;
-                    setScanResult(null);
-                    openEdit(p);
-                  }}
-                  className="min-h-[46px] rounded-2xl bg-amber-700 text-white font-bold text-sm flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Icon name="edit" className="w-4 h-4" />
-                  <span>Edit Barang</span>
-                </button>
-              )}
             </div>
+            {owner && (
+              <button
+                type="button"
+                onClick={() => {
+                  const p = scanResult.product;
+                  setScanResult(null);
+                  openEdit(p);
+                }}
+                className="w-full min-h-[44px] rounded-2xl bg-amber-700 text-white font-bold text-sm flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Icon name="edit" className="w-4 h-4" />
+                <span>Edit Barang</span>
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -762,6 +1155,48 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
                 <Icon name="close" className="w-5 h-5" />
               </button>
             </div>
+
+            {/* Atur Jumlah di Display / Rak (tanpa mengubah Total Stok) */}
+            {(() => {
+              const total = stockMap[stockCardProduct.id] ?? 0;
+              const baseName = unitMap.get(stockCardProduct.base_unit_id)?.name ?? 'eceran';
+              const dispVal = Math.max(0, Math.min(total, parseFloat(displayQtyInput) || 0));
+              const gudangVal = Math.max(0, total - dispVal);
+              return (
+                <form onSubmit={handleSaveDisplayQty} className="bg-amber-50/70 rounded-2xl p-3.5 space-y-2.5 border border-amber-200/80">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-amber-950">Atur Jumlah di Display / Rak</div>
+                    {displaySavedMsg && (
+                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
+                        Tersimpan
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      step="any"
+                      min={0}
+                      max={total}
+                      value={displayQtyInput}
+                      onInput={(e) => setDisplayQtyInput((e.target as HTMLInputElement).value)}
+                      className="flex-1 min-h-[42px] px-3 rounded-xl bg-white border border-amber-200 text-sm font-extrabold text-stone-900"
+                    />
+                    <button
+                      type="submit"
+                      disabled={displaySaving}
+                      className="min-h-[42px] px-4 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold cursor-pointer disabled:opacity-50 shrink-0"
+                    >
+                      {displaySaving ? 'Menyimpan...' : 'Simpan'}
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-amber-900">
+                    <span>Display: <strong>{formatQty(dispVal)} {baseName}</strong></span>
+                    <span>Di Gudang: <strong>{formatQty(gudangVal)} {baseName}</strong></span>
+                  </div>
+                </form>
+              );
+            })()}
 
             {/* Cek Audit Stok Real — bisa dikerjakan oleh siapa pun */}
             <form onSubmit={handleQuickAudit} className="bg-stone-50 rounded-2xl p-3.5 space-y-3 border border-stone-200/70">

@@ -554,6 +554,7 @@ export async function pushAllProducts(): Promise<number> {
     min_stock: p.min_stock,
     track_expiry: p.track_expiry,
     active: p.active,
+    display_qty: p.display_qty ?? 0,
     photo_url: p.photo_url,
     created_at: p.created_at,
     updated_at: p.updated_at ?? p.created_at,

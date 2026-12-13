@@ -40,6 +40,7 @@ function setupAllSheets() {
   setupMasterSheet(sMaster);
   setupMutasiSheet(sMutasi);
   setupStokSheet(sStok);
+  syncFromSupabase();
 }
 
 function getOrCreateSheet(ss, name) {
@@ -64,25 +65,26 @@ function styleBannerAndKpi(sheet, title, totalCols) {
 }
 
 function setupMasterSheet(sheet) {
-  styleBannerAndKpi(sheet, 'MASTER BARANG — KATALOG, SUPPLIER, BARCODE & HARGA JUAL', 15);
+  sheet.clear();
+  styleBannerAndKpi(sheet, 'MASTER BARANG — KATALOG, SUPPLIER, BARCODE & HARGA JUAL', 16);
 
   // KPI Baris 3
   sheet.getRange('A3').setValue('Total Jenis Barang (SKU)').setFontSize(9).setFontColor('#475569');
-  sheet.getRange('B3').setFormula('=COUNTA(A7:A200)').setBackground('#f1f5f9').setFontWeight('bold').setHorizontalAlignment('right').setNumberFormat('#,##0');
-  sheet.getRange('C3').setValue('Rata-Rata Harga Beli / Dus').setFontSize(9).setFontColor('#475569');
-  sheet.getRange('D3').setFormula('=IFERROR(AVERAGE(I7:I200);0)').setBackground('#f1f5f9').setFontWeight('bold').setHorizontalAlignment('right').setNumberFormat('"Rp"#,##0');
-  sheet.getRange('F3').setValue('Rata-Rata Margin Pcs').setFontSize(9).setFontColor('#475569');
-  sheet.getRange('G3').setFormula('=IFERROR(AVERAGE(K7:K200);0)').setBackground('#f1f5f9').setFontWeight('bold').setHorizontalAlignment('right').setNumberFormat('0.0%');
-  sheet.getRange('I3').setValue('Rata-Rata Harga Jual Pcs').setFontSize(9).setFontColor('#475569');
-  sheet.getRange('J3').setFormula('=IFERROR(AVERAGE(L7:L200);0)').setBackground('#f1f5f9').setFontWeight('bold').setHorizontalAlignment('right').setNumberFormat('"Rp"#,##0');
-  sheet.getRange('L3').setValue('Rata-Rata Harga Jual Dus').setFontSize(9).setFontColor('#475569');
-  sheet.getRange('N3').setFormula('=IFERROR(AVERAGE(N7:N200);0)').setBackground('#f1f5f9').setFontWeight('bold').setHorizontalAlignment('right').setNumberFormat('"Rp"#,##0');
+  sheet.getRange('B3').setFormula('=COUNTA(A7:A500)').setBackground('#f1f5f9').setFontWeight('bold').setHorizontalAlignment('right').setNumberFormat('#,##0');
+  sheet.getRange('C3').setValue('Rata-Rata Harga Beli').setFontSize(9).setFontColor('#475569');
+  sheet.getRange('D3').setFormula('=IFERROR(AVERAGE(J7:J500);0)').setBackground('#f1f5f9').setFontWeight('bold').setHorizontalAlignment('right').setNumberFormat('"Rp"#,##0');
+  sheet.getRange('F3').setValue('Rata-Rata Margin Satuan').setFontSize(9).setFontColor('#475569');
+  sheet.getRange('G3').setFormula('=IFERROR(AVERAGE(L7:L500);0)').setBackground('#f1f5f9').setFontWeight('bold').setHorizontalAlignment('right').setNumberFormat('0.0%');
+  sheet.getRange('I3').setValue('Rata-Rata Jual Satuan').setFontSize(9).setFontColor('#475569');
+  sheet.getRange('J3').setFormula('=IFERROR(AVERAGE(M7:M500);0)').setBackground('#f1f5f9').setFontWeight('bold').setHorizontalAlignment('right').setNumberFormat('"Rp"#,##0');
+  sheet.getRange('L3').setValue('Rata-Rata Jual Kemasan').setFontSize(9).setFontColor('#475569');
+  sheet.getRange('O3').setFormula('=IFERROR(AVERAGE(O7:O500);0)').setBackground('#f1f5f9').setFontWeight('bold').setHorizontalAlignment('right').setNumberFormat('"Rp"#,##0');
 
   // Group Headers Baris 5
   const groups = [
     [1, 5, 'IDENTITAS PRODUK & SUPPLIER'],
-    [6, 3, 'SATUAN & BARCODE (FORMAT TEKS)'],
-    [9, 7, 'HARGA BELI, MARGIN & HARGA JUAL (ECERAN & DUS)']
+    [6, 4, 'ISI, TIPE & BARCODE (FORMAT TEKS)'],
+    [10, 7, 'HARGA BELI, MARGIN & HARGA JUAL (SATUAN & KEMASAN)']
   ];
   groups.forEach(([col, span, text]) => {
     sheet.getRange(5, col, 1, span).merge().setValue(text)
@@ -90,48 +92,28 @@ function setupMasterSheet(sheet) {
       .setHorizontalAlignment('center').setVerticalAlignment('middle');
   });
 
-  // Column Headers Baris 6
+  // Column Headers Baris 6 (16 kolom: semua kolom lama tetap ada + kolom Tipe)
   const headers = [
     'Kode Barang', 'Nama Barang', 'Merek', 'Nama Supplier', 'No HP Supplier',
-    'Isi / Dus', 'Barcode Pcs', 'Barcode Dus',
-    'Harga Beli / Dus', 'Modal / Pcs (Auto)', 'Margin Pcs (%)',
-    'Harga Jual Pcs (Auto)', 'Margin Dus (%)', 'Harga Jual Dus (Auto)', 'Jatuhnya / Pcs (Auto)'
+    'Isi', 'Tipe', 'Barcode Eceran', 'Barcode Besar',
+    'Harga Beli Kemasan', 'Modal Satuan', 'Margin Satuan (%)',
+    'Harga Jual Satuan', 'Margin Kemasan (%)', 'Harga Jual Kemasan', 'Jatuhnya / Satuan'
   ];
-  sheet.getRange(6, 1, 1, 15).setValues([headers])
+  sheet.getRange(6, 1, 1, 16).setValues([headers])
     .setBackground('#334155').setFontColor('#ffffff').setFontWeight('bold').setFontSize(9)
     .setHorizontalAlignment('center').setVerticalAlignment('middle');
 
-  // Format kolom
-  sheet.getRange('E7:E200').setNumberFormat('@');
-  sheet.getRange('G7:H200').setNumberFormat('@');
-  sheet.getRange('I7:J200').setNumberFormat('"Rp"#,##0');
-  sheet.getRange('K7:K200').setNumberFormat('0.0%');
-  sheet.getRange('L7:L200').setNumberFormat('"Rp"#,##0');
-  sheet.getRange('M7:M200').setNumberFormat('0.0%');
-  sheet.getRange('N7:O200').setNumberFormat('"Rp"#,##0');
+  sheet.getRange('E7:E500').setNumberFormat('@');
+  sheet.getRange('F7:F500').setNumberFormat('#,##0.##').setHorizontalAlignment('right');
+  sheet.getRange('G7:G500').setHorizontalAlignment('left');
+  sheet.getRange('H7:I500').setNumberFormat('@');
+  sheet.getRange('J7:K500').setNumberFormat('"Rp"#,##0');
+  sheet.getRange('L7:L500').setNumberFormat('0.0%');
+  sheet.getRange('M7:M500').setNumberFormat('"Rp"#,##0');
+  sheet.getRange('N7:N500').setNumberFormat('0.0%');
+  sheet.getRange('O7:P500').setNumberFormat('"Rp"#,##0');
 
-  // Warna lembut kolom Auto & Margin
-  sheet.getRange('J7:J200').setBackground('#f8fafc');
-  sheet.getRange('L7:L200').setBackground('#f8fafc');
-  sheet.getRange('M7:M200').setBackground('#fef9c3');
-  sheet.getRange('N7:O200').setBackground('#f8fafc');
-
-  // Rumus Baris 7..200
-  const fJ = [], fL = [], fNO = [];
-  for (let r = 7; r <= 200; r++) {
-    fJ.push([`=IF(F${r}="";"";I${r}/F${r})`]);
-    fL.push([`=IF(J${r}="";"";CEILING(J${r}*(1+K${r});500))`]);
-    fNO.push([
-      `=IF(I${r}="";"";CEILING(I${r}*(1+M${r});1000))`,
-      `=IF(N${r}="";"";N${r}/F${r})`
-    ]);
-  }
-  sheet.getRange(7, 10, fJ.length, 1).setFormulas(fJ);
-  sheet.getRange(7, 12, fL.length, 1).setFormulas(fL);
-  sheet.getRange(7, 14, fNO.length, 2).setFormulas(fNO);
-
-  // Lebar kolom rapi agar tidak terpotong
-  const widths = [110, 220, 110, 150, 125, 75, 135, 135, 125, 115, 95, 125, 95, 130, 125];
+  const widths = [110, 220, 100, 140, 120, 65, 75, 135, 135, 130, 115, 95, 125, 95, 130, 125];
   widths.forEach((w, idx) => sheet.setColumnWidth(idx + 1, w));
 }
 
@@ -290,11 +272,19 @@ function syncFromSupabase() {
   }
   const sMaster = ss.getSheetByName(SHEET_MASTER);
   const sMutasi = ss.getSheetByName(SHEET_MUTASI);
+  const sStok = ss.getSheetByName(SHEET_STOK);
 
   const products = fetchSupabase('products', 'active=eq.true&order=name.asc');
   const barcodes = fetchSupabase('product_barcodes', 'select=*');
   const pUnits = fetchSupabase('product_units', 'select=*');
+  const units = fetchSupabase('units', 'select=*');
   const movements = fetchSupabase('stock_movements', 'order=created_at.asc');
+
+  const unitNameById = {};
+  units.forEach((u) => { unitNameById[u.id] = u.name; });
+
+  const prodById = {};
+  products.forEach((p) => { prodById[p.id] = p; });
 
   const bcByProd = {};
   barcodes.forEach((b) => {
@@ -302,66 +292,128 @@ function syncFromSupabase() {
     bcByProd[b.product_id].push(b);
   });
 
-  const factorByProd = {};
+  const bulkUnitByProd = {};
   pUnits.forEach((u) => {
-    if (u.factor_to_base > 1) factorByProd[u.product_id] = u.factor_to_base;
+    if (u.factor_to_base > 1) bulkUnitByProd[u.product_id] = u;
   });
 
+  // Helper tampilkan Isi & Tipe yang manusiawi (kg/liter/dus/eceran)
+  function describeUnit(p) {
+    const baseName = (unitNameById[p.base_unit_id] || 'eceran').toLowerCase();
+    const bulk = bulkUnitByProd[p.id];
+    const factor = bulk ? Number(bulk.factor_to_base) : 1;
+    const bulkName = bulk ? (unitNameById[bulk.unit_id] || 'dus').toLowerCase() : baseName;
+
+    if (baseName === 'gram' || baseName === 'ml') {
+      const displayUnit = baseName === 'ml' ? 'liter' : 'kg';
+      const isi = factor >= 1000 ? factor / 1000 : 1;
+      const modalSatuan = (p.buy_price_last || 0) * 1000;
+      const jualSatuan = (p.sell_price || 0) * 1000;
+      const beliKemasan = bulk && bulk.buy_price > 0 ? bulk.buy_price : (p.buy_price_last || 0) * factor;
+      const jualKemasan = bulk && bulk.sell_price > 0 ? bulk.sell_price : jualSatuan * isi;
+      return { isi, tipe: displayUnit, factor, modalSatuan, jualSatuan, beliKemasan, jualKemasan, baseName };
+    }
+    const beliKemasan = bulk && bulk.buy_price > 0 ? bulk.buy_price : (p.buy_price_last || 0) * factor;
+    const jualKemasan = bulk && bulk.sell_price > 0 ? bulk.sell_price : (p.sell_price || 0) * factor;
+    return {
+      isi: factor,
+      tipe: factor > 1 ? bulkName : baseName,
+      factor,
+      modalSatuan: p.buy_price_last || 0,
+      jualSatuan: p.sell_price || 0,
+      beliKemasan,
+      jualKemasan,
+      baseName,
+    };
+  }
+
   const masterRows = products.map((p) => {
-    const factor = factorByProd[p.id] || 1;
+    const info = describeUnit(p);
     const listBc = bcByProd[p.id] || [];
     const bcPcs = listBc.find((b) => b.unit_id === p.base_unit_id)?.barcode || '';
     const bcDus = listBc.find((b) => b.unit_id !== p.base_unit_id)?.barcode || '';
-    const buyDus = (p.buy_price_last || 0) * factor;
-    const marginPcs = p.buy_price_last > 0 ? Math.max(0, (p.sell_price - p.buy_price_last) / p.buy_price_last) : 0.35;
-
+    const beliKemasan = Math.round(info.beliKemasan);
+    const modalSatuan = Math.round(info.modalSatuan);
+    const jualSatuan = Math.round(info.jualSatuan);
+    const jualKemasan = Math.round(info.jualKemasan);
+    const marginSatuan = modalSatuan > 0 ? Math.max(0, (jualSatuan - modalSatuan) / modalSatuan) : 0;
+    const marginKemasan = beliKemasan > 0 ? Math.max(0, (jualKemasan - beliKemasan) / beliKemasan) : 0;
+    const jatuhnyaSatuan = info.isi > 0 ? Math.round(jualKemasan / info.isi) : jualSatuan;
     return {
-      left: [p.sku, p.name, p.brand || '', '', '', factor, bcPcs, bcDus, buyDus],
-      marginPcs: marginPcs,
-      marginDus: 0.2,
-      primaryBc: bcPcs || bcDus || p.sku
+      row: [
+        p.sku, p.name, p.brand || '', '', '',
+        info.isi, info.tipe, bcPcs, bcDus,
+        beliKemasan, modalSatuan, marginSatuan,
+        jualSatuan, marginKemasan, jualKemasan, jatuhnyaSatuan
+      ],
+      primaryBc: bcPcs || bcDus || p.sku,
+      info,
     };
   });
 
-  sMaster.getRange('A7:I200').clearContent();
+  sMaster.getRange('A7:P500').clearContent();
   if (masterRows.length > 0) {
-    sMaster.getRange(7, 1, masterRows.length, 9).setValues(masterRows.map((m) => m.left));
-    sMaster.getRange(7, 11, masterRows.length, 1).setValues(masterRows.map((m) => [m.marginPcs]));
-    sMaster.getRange(7, 13, masterRows.length, 1).setValues(masterRows.map((m) => [m.marginDus]));
+    sMaster.getRange(7, 1, masterRows.length, 16).setValues(masterRows.map((m) => m.row));
   }
 
   const prodBcMap = {};
-  products.forEach((p, idx) => { prodBcMap[p.id] = masterRows[idx].primaryBc; });
+  const stockInMap = {};
+  const stockOutMap = {};
+  products.forEach((p, idx) => {
+    prodBcMap[p.id] = masterRows[idx].primaryBc;
+    stockInMap[p.id] = 0;
+    stockOutMap[p.id] = 0;
+  });
 
+  // Tulis langsung seluruh kolom Log Mutasi (A..I)
   const mutRows = movements
-    .filter((m) => m.qty_base !== 0 && prodBcMap[m.product_id])
+    .filter((m) => m.qty_base !== 0 && prodById[m.product_id])
     .map((m) => {
+      const p = prodById[m.product_id];
       const d = new Date(m.created_at);
       const jenis = m.qty_base > 0 ? 'Masuk' : 'Keluar';
-      return {
-        abc: [d, jenis, prodBcMap[m.product_id]],
-        g: [Math.abs(m.qty_base)],
-        i: [m.reason || '']
-      };
+      const baseUnitName = unitNameById[p.base_unit_id] || 'eceran';
+      const qtyBaseAbs = Math.abs(m.qty_base);
+      if (m.qty_base > 0) stockInMap[m.product_id] += qtyBaseAbs;
+      else stockOutMap[m.product_id] += qtyBaseAbs;
+      return [
+        d,
+        jenis,
+        prodBcMap[m.product_id] || p.sku,
+        p.sku,
+        p.name,
+        baseUnitName,
+        qtyBaseAbs,
+        qtyBaseAbs,
+        m.reason || ''
+      ];
     });
 
-  sMutasi.getRange('A7:C500').clearContent();
-  sMutasi.getRange('G7:G500').clearContent();
-  sMutasi.getRange('I7:I500').clearContent();
-
+  sMutasi.getRange('A7:I1000').clearContent();
   if (mutRows.length > 0) {
-    sMutasi.getRange(7, 1, mutRows.length, 3).setValues(mutRows.map((r) => r.abc));
-    sMutasi.getRange(7, 7, mutRows.length, 1).setValues(mutRows.map((r) => r.g));
-    sMutasi.getRange(7, 9, mutRows.length, 1).setValues(mutRows.map((r) => r.i));
+    sMutasi.getRange(7, 1, mutRows.length, 9).setValues(mutRows);
+  }
+
+  // Tulis langsung Stok Gudang & Display agar akurat (tidak pernah dikali dua)
+  const stokRows = products.map((p, idx) => {
+    const info = masterRows[idx].info;
+    const masuk = stockInMap[p.id] || 0;
+    const keluar = stockOutMap[p.id] || 0;
+    const saldo = Math.max(0, masuk - keluar);
+    const kemasanUtuh = info.factor > 1 ? Math.floor(saldo / info.factor) : saldo;
+    const sisaSatuan = info.factor > 1 ? saldo % info.factor : 0;
+    const status = saldo > 0 ? 'AMAN' : 'HABIS';
+    const nilaiAset = Math.round(saldo * (p.buy_price_last || 0));
+    return [p.sku, p.name, info.isi, info.tipe, masuk, keluar, kemasanUtuh, sisaSatuan, status, nilaiAset];
+  });
+
+  sStok.getRange('A7:J500').clearContent();
+  if (stokRows.length > 0) {
+    sStok.getRange(7, 1, stokRows.length, 10).setValues(stokRows);
   }
 }
 
 function doGet() {
-  syncFromSupabase();
-  return ContentService.createTextOutput(JSON.stringify({ ok: true })).setMimeType(ContentService.MimeType.JSON);
-}
-
-function doPost() {
   syncFromSupabase();
   return ContentService.createTextOutput(JSON.stringify({ ok: true })).setMimeType(ContentService.MimeType.JSON);
 }

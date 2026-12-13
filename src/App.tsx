@@ -16,6 +16,7 @@ import { RiwayatKasirPage } from './pages/RiwayatKasirPage';
 import { KelolaMasukPage } from './pages/KelolaMasukPage';
 import { KelolaKeluarPage } from './pages/KelolaKeluarPage';
 import { KelolaJualanOnlinePage } from './pages/KelolaJualanOnlinePage';
+import { KelolaStrukPage } from './pages/KelolaStrukPage';
 import { KehilanganPage } from './pages/KehilanganPage';
 import { MasterBarangPage } from './pages/gudang/MasterBarangPage';
 import { LogMutasiPage } from './pages/gudang/LogMutasiPage';
@@ -51,6 +52,7 @@ const ADMIN_NAV: Array<{ id: NavTab; fullLabel: string; icon: IconName }> = [
   { id: 'admin-masuk', fullLabel: 'Edit Barang Masuk', icon: 'inbox' },
   { id: 'admin-keluar', fullLabel: 'Kelola Barang Keluar', icon: 'minus' },
   { id: 'admin-online', fullLabel: 'Kelola Jualan Online', icon: 'chart' },
+  { id: 'admin-struk', fullLabel: 'Kelola Struk', icon: 'printer' },
   { id: 'audit', fullLabel: 'Audit Stok (Opname)', icon: 'check' },
   { id: 'master', fullLabel: 'Kelola Kategori & Satuan', icon: 'layers' },
 ];
@@ -72,6 +74,7 @@ const PAGE_TITLES: Record<NavTab, string> = {
   'admin-masuk': 'Edit Barang Masuk',
   'admin-keluar': 'Kelola Barang Keluar',
   'admin-online': 'Kelola Jualan Online',
+  'admin-struk': 'Kelola Struk',
   'admin-kasir': 'Kelola Barang Keluar',
   audit: 'Audit Stok',
   laporan: 'Laporan Penjualan',
@@ -277,6 +280,7 @@ export function App() {
         {tab === 'admin-masuk' && owner && <KelolaMasukPage user={user} />}
         {(tab === 'admin-keluar' || tab === 'admin-kasir') && owner && <KelolaKeluarPage user={user} />}
         {tab === 'admin-online' && owner && <KelolaJualanOnlinePage />}
+        {tab === 'admin-struk' && owner && <KelolaStrukPage />}
         {tab === 'audit' && owner && <OpnamePage user={user} />}
         {tab === 'laporan' && owner && <LaporanPage user={user} />}
         {tab === 'master' && owner && <MasterDataPage />}

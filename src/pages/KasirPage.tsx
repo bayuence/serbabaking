@@ -17,6 +17,12 @@ import type {
 import { isOwner } from '../stores/auth';
 import { Scanner } from '../components/Scanner';
 import { Icon } from '../components/Icon';
+import {
+  ARABIC_FOOTER,
+  buildReceiptText,
+  normalizeFooterText,
+  printReceiptBluetooth,
+} from '../lib/receipt-printer';
 
 interface CartLine {
   product: Product;
@@ -587,14 +593,13 @@ export function KasirPage({ user }: KasirPageProps) {
                 <div class="text-xs text-stone-500">{formatDateTime(receiptSale.sale.sold_at)}</div>
                 <div class="text-xs text-stone-500">Pelanggan: {receiptSale.customerName}</div>
               </div>
-              <div class="space-y-1.5 border-b border-dashed border-stone-300 pb-3">
+              <div class="space-y-1 border-b border-dashed border-stone-300 pb-2.5">
                 {receiptSale.lines.map((l, i) => (
-                  <div key={i} class="flex justify-between gap-2">
-                    <div>
-                      <div class="font-semibold text-stone-900">{l.product.name}</div>
-                      <div class="text-xs text-stone-500">{formatQty(l.qty)} {l.unitName} x {formatRupiah(l.sellPrice)}</div>
-                    </div>
-                    <div class="font-semibold">{formatRupiah(l.qty * l.sellPrice)}</div>
+                  <div key={i} class="flex justify-between items-baseline gap-2 text-xs">
+                    <span class="font-semibold text-stone-900 truncate">
+                      {l.product.name} ({formatQty(l.qty)} {l.unitName})
+                    </span>
+                    <span class="font-semibold shrink-0">{formatRupiah(l.qty * l.sellPrice)}</span>
                   </div>
                 ))}
               </div>
@@ -612,19 +617,48 @@ export function KasirPage({ user }: KasirPageProps) {
                   <span>Kembali</span><span>{formatRupiah(receiptSale.sale.change_amount)}</span>
                 </div>
               </div>
-              <div class="text-center text-xs text-stone-500 pt-2 border-t border-dashed border-stone-300">
-                Terima kasih telah berbelanja di Serba Baking Mitarasa
+              <div class="text-center text-xs text-stone-500 pt-2 border-t border-dashed border-stone-300 space-y-1.5">
+                <div>{normalizeFooterText('Terima kasih atas kunjungannya!')}</div>
+                <div dir="rtl" class="font-bold text-sm text-stone-900 whitespace-nowrap">
+                  {ARABIC_FOOTER}
+                </div>
               </div>
             </div>
             <div class="px-5 py-4 bg-stone-50 border-t border-stone-100 flex gap-2 no-print">
               <button type="button" onClick={() => setReceiptSale(null)}
-                class="flex-1 min-h-[48px] rounded-2xl border border-stone-300 font-semibold text-sm text-stone-700 cursor-pointer">
+                class="px-4 min-h-[48px] rounded-2xl border border-stone-300 font-semibold text-sm text-stone-700 cursor-pointer">
                 Tutup
               </button>
-              <button type="button" onClick={() => window.print()}
-                class="flex-1 min-h-[48px] rounded-2xl bg-amber-700 text-white font-semibold text-sm flex items-center justify-center gap-1.5 cursor-pointer">
+              <button
+                type="button"
+                onClick={() => {
+                  const text = buildReceiptText({
+                    headerTitle: 'SERBA BAKING MITARASA',
+                    dateText: formatDateTime(receiptSale.sale.sold_at),
+                    invoiceNo: receiptSale.sale.invoice_no,
+                    cashierName: user.name,
+                    items: receiptSale.lines.map((l) => ({
+                      name: l.product.name,
+                      qtyText: `${formatQty(l.qty)} ${l.unitName}`,
+                      subtotalText: formatRupiah(l.qty * l.sellPrice),
+                    })),
+                    totalText: formatRupiah(receiptSale.sale.total),
+                    footerNote: 'Terima kasih atas kunjungannya!',
+                    paperSize: '58mm',
+                  });
+                  printReceiptBluetooth(text).catch((err) =>
+                    alert((err as Error)?.message || 'Gagal cetak Bluetooth.')
+                  );
+                }}
+                class="flex-1 min-h-[48px] rounded-2xl bg-stone-900 text-white font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+              >
                 <Icon name="printer" className="w-4 h-4" />
-                <span>Cetak</span>
+                <span>Bluetooth</span>
+              </button>
+              <button type="button" onClick={() => window.print()}
+                class="flex-1 min-h-[48px] rounded-2xl bg-amber-700 text-white font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer">
+                <Icon name="printer" className="w-4 h-4" />
+                <span>Browser</span>
               </button>
             </div>
           </div>

@@ -204,6 +204,9 @@ export function MasukPage({ user }: MasukPageProps) {
 
       {/* Input Barang Masuk: Kiri Cari & Auto-Rekom, Kanan Logo Scan Barcode */}
       <ScanGate showOwnerPrice={owner} userId={user.id} onConfirm={handleScanGateConfirm} />
+      <p class="text-[11px] text-stone-400 px-1 -mt-2">
+        Jalur khusus barang masuk dari supplier (otomatis menambah Total Stok).
+      </p>
 
       {/* Header Riwayat Barang Masuk */}
       <div class="space-y-2.5">

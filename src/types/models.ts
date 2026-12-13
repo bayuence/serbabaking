@@ -33,6 +33,7 @@ export interface Product {
   min_stock: number;
   track_expiry: boolean;
   active: boolean;
+  display_qty?: number;
   photo_url?: string;
   created_at: string;
   updated_at?: string;
