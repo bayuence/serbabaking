@@ -604,6 +604,11 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
                           </div>
                         );
                       })()}
+                      {(p.display_qty ?? 0) > 0 && (
+                        <div className="text-[10px] font-bold text-teal-800 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded-full inline-block mt-1">
+                          Display: {formatQty(Math.min(stock, p.display_qty ?? 0))} &bull; Gudang: {formatQty(Math.max(0, stock - (p.display_qty ?? 0)))}
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -1110,20 +1115,54 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 bg-stone-50 rounded-2xl p-3.5">
-              <div>
-                <div className="text-[11px] text-stone-500">Stok Saat Ini</div>
-                <div className={`text-2xl font-extrabold mt-0.5 ${scanResult.stock <= 0 ? 'text-red-600' : scanResult.stock <= scanResult.product.min_stock ? 'text-amber-600' : 'text-emerald-700'}`}>
-                  {formatQty(scanResult.stock)} {unitMap.get(scanResult.product.base_unit_id)?.name ?? 'pcs'}
+            {(() => {
+              const p = scanResult.product;
+              const stock = scanResult.stock;
+              const unitName = unitMap.get(p.base_unit_id)?.name ?? 'pcs';
+              const displayQty = Math.min(stock, p.display_qty ?? 0);
+              const gudangQty = Math.max(0, stock - displayQty);
+              const bulkUnit = productUnits.find((pu) => pu.product_id === p.id && pu.factor_to_base > 1);
+              const bulkName = bulkUnit ? (unitMap.get(bulkUnit.unit_id)?.name ?? 'dus') : null;
+              const fullPacks = bulkUnit && bulkUnit.factor_to_base > 1 ? Math.floor(stock / bulkUnit.factor_to_base) : 0;
+              const remEcer = bulkUnit && bulkUnit.factor_to_base > 1 ? stock % bulkUnit.factor_to_base : stock;
+              return (
+                <div className="space-y-2.5 bg-stone-50 rounded-2xl p-3.5">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <div className="text-[11px] text-stone-500">Total Stok</div>
+                      <div className={`text-2xl font-extrabold mt-0.5 ${stock <= 0 ? 'text-red-600' : stock <= p.min_stock ? 'text-amber-600' : 'text-emerald-700'}`}>
+                        {formatQty(stock)} {unitName}
+                      </div>
+                      {bulkUnit && bulkUnit.factor_to_base > 1 && (
+                        <div className="text-xs font-semibold text-stone-600 mt-0.5">
+                          {fullPacks} {bulkName} + {formatQty(remEcer)} {unitName} (isi {bulkUnit.factor_to_base})
+                        </div>
+                      )}
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-stone-500">Harga Jual</div>
+                      <div className="text-lg font-extrabold text-amber-700 mt-0.5">
+                        {formatRupiah(p.sell_price)}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5 pt-2.5 border-t border-stone-200/80">
+                    <div className="bg-white rounded-xl px-3 py-2 border border-stone-200/70">
+                      <div className="text-[11px] text-stone-500">Di Gudang</div>
+                      <div className="text-sm font-extrabold text-stone-800 mt-0.5">
+                        {formatQty(gudangQty)} {unitName}
+                      </div>
+                    </div>
+                    <div className="bg-teal-50 rounded-xl px-3 py-2 border border-teal-200/70">
+                      <div className="text-[11px] text-teal-700">Di Display</div>
+                      <div className="text-sm font-extrabold text-teal-800 mt-0.5">
+                        {formatQty(displayQty)} {unitName}
+                      </div>
+                    </div>
+                  </div>
                 </div>
-              </div>
-              <div>
-                <div className="text-[11px] text-stone-500">Harga Jual</div>
-                <div className="text-lg font-extrabold text-amber-700 mt-0.5">
-                  {formatRupiah(scanResult.product.sell_price)}
-                </div>
-              </div>
-            </div>
+              );
+            })()}
 
             <div className="grid grid-cols-2 gap-2.5">
               <button
