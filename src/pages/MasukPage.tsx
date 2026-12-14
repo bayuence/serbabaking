@@ -156,6 +156,17 @@ export function MasukPage({ user }: MasukPageProps) {
         ],
       });
 
+      if (result.location === 'display') {
+        const addedBaseQty = result.qty * (result.factorToBase || 1);
+        const currentProd = await db.products.get(result.product.id);
+        const currentDisplay = currentProd?.display_qty ?? 0;
+        await db.products.update(result.product.id, {
+          display_qty: currentDisplay + addedBaseQty,
+          updated_at: new Date().toISOString(),
+          updated_by: user.id,
+        });
+      }
+
       await loadData();
       if (navigator.onLine) {
         fullSync({ push: true }).catch(() => {});

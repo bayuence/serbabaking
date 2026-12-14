@@ -614,11 +614,9 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
                           </div>
                         );
                       })()}
-                      {(p.display_qty ?? 0) > 0 && (
-                        <div className="text-[10px] font-bold text-teal-800 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded-full inline-block mt-1">
-                          Display: {formatQty(Math.min(stock, p.display_qty ?? 0))} &bull; Gudang: {formatQty(Math.max(0, stock - (p.display_qty ?? 0)))}
-                        </div>
-                      )}
+                      <div className="text-[10px] font-bold text-teal-800 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded-full inline-block mt-1">
+                        Display: {formatQty(Math.min(stock, p.display_qty ?? 0))} &bull; Gudang: {formatQty(Math.max(0, stock - (p.display_qty ?? 0)))}
+                      </div>
                     </div>
                   </div>
 
