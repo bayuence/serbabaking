@@ -578,16 +578,11 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="font-bold text-sm text-stone-900 leading-snug truncate">{p.name}</div>
+                    <div className="min-w-0 flex-1">
+                      <div className="font-bold text-sm text-stone-900 leading-snug break-words">{p.name}</div>
                       <div className="text-[11px] text-stone-500 mt-0.5">
                         {p.sku}{p.brand ? ` | ${p.brand}` : ''} | {catMap.get(p.category_id)?.name ?? '-'}
                       </div>
-                      {p.sell_price <= 0 && (
-                        <span className="inline-block mt-1 text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">
-                          Harga Belum Diatur
-                        </span>
-                      )}
                     </div>
                     <div className="text-right shrink-0">
                       <div className="inline-flex items-center justify-end gap-1.5">
@@ -605,19 +600,27 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
                           <Icon name="layers" className="w-3.5 h-3.5" />
                         </button>
                       </div>
-                      {bulkUnit && bulkUnit.factor_to_base > 1 && (() => {
-                        const fullPacks = Math.floor(stock / bulkUnit.factor_to_base);
-                        const remEcer = Number((stock % bulkUnit.factor_to_base).toFixed(2));
-                        return (
-                          <div className="text-[11px] font-bold text-amber-800 mt-0.5">
-                            {fullPacks} {bulkName}{remEcer > 0 ? ` + ${remEcer} ${unitName}` : ''} (isi {bulkUnit.factor_to_base})
-                          </div>
-                        );
-                      })()}
-                      <div className="text-[10px] font-bold text-teal-800 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded-full inline-block mt-1">
-                        Display: {formatQty(Math.min(stock, p.display_qty ?? 0))} &bull; Gudang: {formatQty(Math.max(0, stock - (p.display_qty ?? 0)))}
-                      </div>
                     </div>
+                  </div>
+
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] font-bold text-teal-800 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded-full">
+                      Display: {formatQty(Math.min(stock, p.display_qty ?? 0))} &bull; Gudang: {formatQty(Math.max(0, stock - (p.display_qty ?? 0)))}
+                    </span>
+                    {bulkUnit && bulkUnit.factor_to_base > 1 && (() => {
+                      const fullPacks = Math.floor(stock / bulkUnit.factor_to_base);
+                      const remEcer = Number((stock % bulkUnit.factor_to_base).toFixed(2));
+                      return (
+                        <span className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
+                          {fullPacks} {bulkName}{remEcer > 0 ? ` + ${remEcer} ${unitName}` : ''} (isi {bulkUnit.factor_to_base})
+                        </span>
+                      );
+                    })()}
+                    {p.sell_price <= 0 && (
+                      <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">
+                        Harga Belum Diatur
+                      </span>
+                    )}
                   </div>
 
                   {/* Barcode chips berlabel kemasan */}

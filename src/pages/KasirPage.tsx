@@ -800,6 +800,9 @@ export function KasirPage({ user }: KasirPageProps) {
                 </div>
               </div>
               <div class="text-center text-xs text-stone-500 pt-2 border-t border-dashed border-stone-300 space-y-1.5">
+                {receiptSale.sale.note && (
+                  <div class="text-stone-700 italic">Catatan: {receiptSale.sale.note}</div>
+                )}
                 <div>{footerText}</div>
                 <div dir="rtl" class="font-bold text-sm text-stone-900 whitespace-nowrap">
                   {ARABIC_FOOTER}
@@ -832,6 +835,7 @@ export function KasirPage({ user }: KasirPageProps) {
                     paymentLabel: `Bayar (${receiptSale.sale.payment_method.toUpperCase()})`,
                     paidText: formatRupiah(receiptSale.sale.paid_amount),
                     changeText: formatRupiah(receiptSale.sale.change_amount),
+                    note: receiptSale.sale.note,
                     footerNote: footerText,
                     paperSize,
                   });

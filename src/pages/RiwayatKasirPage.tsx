@@ -222,6 +222,7 @@ export function RiwayatKasirPage({ user, adminMode = false }: RiwayatKasirPagePr
                         dateText: formatDateTimeFull(sale.sold_at),
                         invoiceNo: sale.invoice_no,
                         cashierName,
+                        customerName,
                         items: items.map((r) => ({
                           name: r.productName,
                           qtyText: `${formatQty(Number(r.item.qty) || 0)} ${r.unitName}`,
@@ -229,6 +230,10 @@ export function RiwayatKasirPage({ user, adminMode = false }: RiwayatKasirPagePr
                           subtotalText: formatRupiah((Number(r.item.qty) || 0) * (Number(r.item.sell_price) || 0)),
                         })),
                         totalText: formatRupiah(sale.total),
+                        paymentLabel: `Bayar (${sale.payment_method.toUpperCase()})`,
+                        paidText: formatRupiah(sale.paid_amount),
+                        changeText: formatRupiah(sale.change_amount),
+                        note: sale.note,
                         footerNote: 'Terima kasih atas kunjungannya!',
                         paperSize: '58mm',
                       });
