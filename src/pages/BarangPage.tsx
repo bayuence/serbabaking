@@ -590,11 +590,21 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
                       )}
                     </div>
                     <div className="text-right shrink-0">
-                      <span className={`px-2.5 py-1 rounded-full text-xs font-bold inline-block ${
-                        stock <= 0 ? 'bg-rose-100 text-rose-700' : lowStock ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700'
-                      }`}>
-                        {formatQty(stock)} {unitName}
-                      </span>
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        <span className={`px-2.5 py-1 rounded-full text-xs font-bold inline-block ${
+                          stock <= 0 ? 'bg-rose-100 text-rose-700' : lowStock ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700'
+                        }`}>
+                          {formatQty(stock)} {unitName}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setScanResult({ product: p, stock })}
+                          title="Audit / Atur Display & Detail Barang"
+                          className="w-7 h-7 rounded-full bg-teal-50 border border-teal-200 text-teal-700 hover:bg-teal-100 flex items-center justify-center cursor-pointer"
+                        >
+                          <Icon name="layers" className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                       {bulkUnit && bulkUnit.factor_to_base > 1 && (() => {
                         const fullPacks = Math.floor(stock / bulkUnit.factor_to_base);
                         const remEcer = Number((stock % bulkUnit.factor_to_base).toFixed(2));
