@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { db } from '../../lib/db';
 import { fullSync } from '../../lib/sync';
+import { getSupabase } from '../../lib/supabase';
 import { logAudit } from '../../lib/ledger';
 import { newId } from '../../lib/format';
 import type { Supplier, SupplierSalesRep, User } from '../../types/models';
@@ -148,6 +149,9 @@ export function SupplierPage({ user }: SupplierPageProps) {
   const handleDelete = async (s: Supplier) => {
     if (!confirm(`Hapus supplier "${s.name}"?`)) return;
     await db.suppliers.delete(s.id);
+    if (navigator.onLine) {
+      await getSupabase().from('suppliers').delete().eq('id', s.id);
+    }
     await logAudit({
       userId: user.id,
       action: 'hapus',

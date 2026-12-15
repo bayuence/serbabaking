@@ -379,12 +379,21 @@ export async function pullSuppliers(): Promise<void> {
   const existingMap = new Map(existing.map((s) => [s.id, s]));
   const merged = (data as Supplier[]).map((remote) => {
     const local = existingMap.get(remote.id);
-    if (!local) return remote;
+    let meta: Partial<Supplier> = {};
+    let cleanNote = remote.note ?? '';
+    const idx = cleanNote.indexOf('__META__:');
+    if (idx !== -1) {
+      try {
+        meta = JSON.parse(cleanNote.slice(idx + 9));
+        cleanNote = cleanNote.slice(0, idx).trim();
+      } catch { /* ignore */ }
+    }
     return {
       ...remote,
-      type: remote.type ?? local.type,
-      sales_list: remote.sales_list ?? local.sales_list,
-      distributor_ids: remote.distributor_ids ?? local.distributor_ids,
+      note: cleanNote,
+      type: remote.type ?? meta.type ?? local?.type,
+      sales_list: remote.sales_list ?? meta.sales_list ?? local?.sales_list,
+      distributor_ids: remote.distributor_ids ?? meta.distributor_ids ?? local?.distributor_ids,
     };
   });
   await db.suppliers.bulkPut(merged);
@@ -564,7 +573,11 @@ export async function pushSuppliers(): Promise<void> {
   const supabase = getSupabase();
   const { error } = await supabase.from('suppliers').upsert(sups, { onConflict: 'id' });
   if (error) {
-    const core = sups.map(({ id, name, phone, address, note }) => ({ id, name, phone, address, note }));
+    const core = sups.map(({ id, name, phone, address, note, type, sales_list, distributor_ids }) => {
+      const baseNote = (note ?? '').split('__META__:')[0].trim();
+      const metaStr = JSON.stringify({ type, sales_list, distributor_ids });
+      return { id, name, phone, address, note: `${baseNote ? baseNote + ' ' : ''}__META__:${metaStr}` };
+    });
     const { error: fallbackErr } = await supabase.from('suppliers').upsert(core, { onConflict: 'id' });
     if (fallbackErr) logPushError('[sync] pushSuppliers error:', fallbackErr.message);
   }
