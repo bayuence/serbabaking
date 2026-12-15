@@ -63,6 +63,7 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
   const [formBulkBarcode, setFormBulkBarcode] = useState('');
   const [scanFieldTarget, setScanFieldTarget] = useState<'unit' | 'bulk' | null>(null);
   const [formStockQty, setFormStockQty] = useState('');
+  const [formDisplayQty, setFormDisplayQty] = useState('0');
   const [formMinStock, setFormMinStock] = useState('5');
   const [formNewBarcode, setFormNewBarcode] = useState('');
   const [formSupplierId, setFormSupplierId] = useState('');
@@ -201,6 +202,7 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
     setFormBulkBuyPrice(''); setFormBulkSellPrice(''); setFormBulkBarcode('');
     setScanFieldTarget(null);
     setFormStockQty('0');
+    setFormDisplayQty('0');
     setFormMinStock('5'); setFormNewBarcode('2000' + Date.now().toString().slice(-9));
     setFormSupplierId('');
     setFormSalesName('');
@@ -215,6 +217,7 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
     setFormUnitId(p.base_unit_id);
     setFormSupplierId(p.supplier_id ?? '');
     setFormSalesName(p.sales_name ?? '');
+    setFormDisplayQty(String(p.display_qty ?? 0));
     setFormBuyPrice(p.buy_price_last > 0 ? formatRibuan(p.buy_price_last) : '');
     setFormSellPrice(p.sell_price > 0 ? formatRibuan(p.sell_price) : '');
     setFormBulkUnitId(bulk?.id ?? '');
@@ -258,6 +261,7 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
         min_stock: Number(formMinStock) || 0,
         supplier_id: formSupplierId || undefined,
         sales_name: formSalesName || undefined,
+        display_qty: Math.max(0, parseFloat(formDisplayQty) || 0),
         updated_at: nowIso,
         updated_by: user.id,
       });
@@ -286,6 +290,7 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
         min_stock: Number(formMinStock) || 5, track_expiry: true, active: true,
         supplier_id: formSupplierId || undefined,
         sales_name: formSalesName || undefined,
+        display_qty: Math.max(0, parseFloat(formDisplayQty) || 0),
         created_at: nowIso,
         updated_at: nowIso,
         updated_by: user.id,
@@ -1067,6 +1072,43 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
                         Total: {formatQty(cur)} {baseName}
                       </span>
                     </div>
+                    <div className="grid grid-cols-2 gap-2.5 pt-1 border-t border-emerald-200/70">
+                      <div>
+                        <label className="block text-[11px] font-bold text-teal-900 mb-1">
+                          Di Display ({baseName})
+                        </label>
+                        <input
+                          type="number"
+                          step="any"
+                          min={0}
+                          max={cur}
+                          value={formDisplayQty}
+                          onInput={(e) => setFormDisplayQty((e.target as HTMLInputElement).value)}
+                          className="w-full min-h-[40px] px-3 rounded-xl bg-white border border-teal-200 text-sm font-extrabold text-teal-900"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-stone-600 mb-1">
+                          Di Gudang ({baseName})
+                        </label>
+                        <div className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-white/70 border border-emerald-200 flex flex-col justify-center text-sm font-extrabold text-stone-800">
+                          {(() => {
+                            const gQty = Math.max(0, cur - Math.min(cur, parseFloat(formDisplayQty) || 0));
+                            if (!formHasBulk || f <= 1) return <span>{formatQty(gQty)} {baseName}</span>;
+                            const gPacks = Math.floor(gQty / f);
+                            const gRem = Number((gQty % f).toFixed(2));
+                            return (
+                              <>
+                                <span>{formatQty(gQty)} {baseName}</span>
+                                <span className="text-[10px] font-bold text-amber-800">
+                                  ({gPacks} {bulkName}{gRem > 0 ? ` + ${gRem} ${baseName}` : ''})
+                                </span>
+                              </>
+                            );
+                          })()}
+                        </div>
+                      </div>
+                    </div>
                     {formHasBulk ? (
                       <div className="grid grid-cols-2 gap-2.5">
                         <div>
@@ -1103,15 +1145,65 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
                         </div>
                       </div>
                     ) : (
-                      <input
-                        type="number"
-                        step="any"
-                        min={0}
-                        value={formStockQty}
-                        onInput={(e) => setFormStockQty((e.target as HTMLInputElement).value)}
-                        className="w-full min-h-[44px] px-3 rounded-xl bg-white border border-emerald-200 text-sm font-extrabold text-emerald-900"
-                      />
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] font-bold text-emerald-900 mb-1">
+                            Total Stok ({baseName})
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            min={0}
+                            value={formStockQty}
+                            onInput={(e) => setFormStockQty((e.target as HTMLInputElement).value)}
+                            className="w-full min-h-[42px] px-3 rounded-xl bg-white border border-emerald-200 text-sm font-extrabold text-emerald-900"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-emerald-900 mb-1">
+                            Dus di Gudang (isi {f})
+                          </label>
+                          <input
+                            type="number"
+                            step="1"
+                            min={0}
+                            value={f > 0 ? Math.floor(Math.max(0, cur - Math.min(cur, parseFloat(formDisplayQty) || 0)) / f) : 0}
+                            onInput={(e) => {
+                              const dusVal = Math.max(0, parseInt((e.target as HTMLInputElement).value, 10) || 0);
+                              const dispVal = Math.max(0, parseFloat(formDisplayQty) || 0);
+                              setFormStockQty(String(dispVal + dusVal * f));
+                            }}
+                            className="w-full min-h-[42px] px-3 rounded-xl bg-white border border-emerald-200 text-sm font-extrabold text-emerald-900"
+                          />
+                        </div>
+                      </div>
                     )}
+                    {(() => {
+                      const disp = Math.min(cur, Math.max(0, parseFloat(formDisplayQty) || 0));
+                      const gud = Math.max(0, cur - disp);
+                      const fmtPack = (qty: number) => {
+                        if (!formHasBulk || f <= 1) return `${formatQty(qty)} ${baseName}`;
+                        const packs = Math.floor(qty / f);
+                        const rem = Number((qty % f).toFixed(2));
+                        return `${formatQty(qty)} ${baseName} (${packs} ${bulkName}${rem > 0 ? ` + ${rem} ${baseName}` : ''})`;
+                      };
+                      return (
+                        <div className="rounded-xl bg-white/80 border border-emerald-200/80 px-3 py-2 text-[11px] text-stone-700 space-y-0.5">
+                          <div className="flex justify-between gap-2">
+                            <span>Di Display:</span>
+                            <strong className="text-teal-800">{fmtPack(disp)}</strong>
+                          </div>
+                          <div className="flex justify-between gap-2">
+                            <span>Di Gudang:</span>
+                            <strong className="text-stone-900">{fmtPack(gud)}</strong>
+                          </div>
+                          <div className="flex justify-between gap-2 border-t border-emerald-200/70 pt-0.5 font-bold text-emerald-900">
+                            <span>Total (Display + Gudang):</span>
+                            <span>{fmtPack(cur)}</span>
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 );
               })()}
