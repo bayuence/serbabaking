@@ -3,7 +3,7 @@ import { db } from '../lib/db';
 import { getAllProductStocks, logAudit, recordQuickAudit, sortBatchesFEFO } from '../lib/ledger';
 import { fullSync } from '../lib/sync';
 import { daysUntil, formatDate, formatDateTimeFull, formatQty, formatRibuan, formatRupiah, newId, parseRibuan } from '../lib/format';
-import type { Category, Product, ProductBarcode, ProductUnit, StockBatch, StockMovement, Unit, User } from '../types/models';
+import type { Category, Product, ProductBarcode, ProductUnit, StockBatch, StockMovement, Supplier, Unit, User } from '../types/models';
 import { isOwner } from '../stores/auth';
 import { Icon } from '../components/Icon';
 import { BarcodeLabelModal } from '../components/BarcodeLabelModal';
@@ -27,6 +27,7 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
   const [units, setUnits] = useState<Unit[]>([]);
   const [batches, setBatches] = useState<StockBatch[]>([]);
   const [users, setUsers] = useState<User[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [lastMoveMap, setLastMoveMap] = useState<Record<string, StockMovement>>({});
   const [unresolvedLossIds, setUnresolvedLossIds] = useState<Set<string>>(new Set());
   const [stockMap, setStockMap] = useState<Record<string, number>>({});
@@ -64,6 +65,8 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
   const [formStockQty, setFormStockQty] = useState('');
   const [formMinStock, setFormMinStock] = useState('5');
   const [formNewBarcode, setFormNewBarcode] = useState('');
+  const [formSupplierId, setFormSupplierId] = useState('');
+  const [formSalesName, setFormSalesName] = useState('');
 
   const [labelTarget, setLabelTarget] = useState<{
     name: string; barcode: string; sellPrice: number; unitName: string;
@@ -72,7 +75,7 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
   const [scanResult, setScanResult] = useState<{ product: Product; stock: number } | null>(null);
 
   const loadData = async () => {
-    const [p, b, c, u, s, sb, us, pu, allMovs] = await Promise.all([
+    const [p, b, c, u, s, sb, us, pu, allMovs, supList] = await Promise.all([
       db.products.filter((x) => x.active).toArray(),
       db.product_barcodes.toArray(),
       db.categories.toArray(),
@@ -82,6 +85,7 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
       db.users.toArray(),
       db.product_units.toArray(),
       db.stock_movements.toArray(),
+      db.suppliers.orderBy('name').toArray(),
     ]);
     const latestMoves: Record<string, StockMovement> = {};
     const unresolvedLosses = new Set<string>();
@@ -97,7 +101,7 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
     p.sort((a, b) =>
       a.name.trim().localeCompare(b.name.trim(), 'id', { sensitivity: 'base', numeric: true })
     );
-    setProducts(p); setBarcodes(b); setCategories(c); setUnits(u); setStockMap(s); setBatches(sb); setUsers(us); setProductUnits(pu); setLastMoveMap(latestMoves); setUnresolvedLossIds(unresolvedLosses);
+    setProducts(p); setBarcodes(b); setCategories(c); setUnits(u); setStockMap(s); setBatches(sb); setUsers(us); setProductUnits(pu); setLastMoveMap(latestMoves); setUnresolvedLossIds(unresolvedLosses); setSuppliers(supList);
   };
 
   useEffect(() => {
@@ -198,6 +202,8 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
     setScanFieldTarget(null);
     setFormStockQty('0');
     setFormMinStock('5'); setFormNewBarcode('2000' + Date.now().toString().slice(-9));
+    setFormSupplierId('');
+    setFormSalesName('');
     setShowForm(true);
   };
 
@@ -207,6 +213,8 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
     setEditing(p); setFormName(p.name); setFormSku(p.sku);
     setFormBrand(p.brand); setFormCatId(p.category_id);
     setFormUnitId(p.base_unit_id);
+    setFormSupplierId(p.supplier_id ?? '');
+    setFormSalesName(p.sales_name ?? '');
     setFormBuyPrice(p.buy_price_last > 0 ? formatRibuan(p.buy_price_last) : '');
     setFormSellPrice(p.sell_price > 0 ? formatRibuan(p.sell_price) : '');
     setFormBulkUnitId(bulk?.id ?? '');
@@ -248,6 +256,8 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
         buy_price_last: buyNum,
         sell_price: sellNum,
         min_stock: Number(formMinStock) || 0,
+        supplier_id: formSupplierId || undefined,
+        sales_name: formSalesName || undefined,
         updated_at: nowIso,
         updated_by: user.id,
       });
@@ -274,6 +284,8 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
         base_unit_id: formUnitId, buy_price_last: buyNum,
         sell_price: sellNum, wholesale_price: 0,
         min_stock: Number(formMinStock) || 5, track_expiry: true, active: true,
+        supplier_id: formSupplierId || undefined,
+        sales_name: formSalesName || undefined,
         created_at: nowIso,
         updated_at: nowIso,
         updated_by: user.id,
@@ -621,6 +633,15 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
                         Harga Belum Diatur
                       </span>
                     )}
+                    {p.supplier_id && (() => {
+                      const sup = suppliers.find((s) => s.id === p.supplier_id);
+                      if (!sup) return null;
+                      return (
+                        <span className="text-[10px] font-bold bg-stone-100 text-stone-700 border border-stone-200 px-2 py-0.5 rounded-full">
+                          {sup.type === 'sales_brand' ? 'Sales' : 'PT'}: {sup.name}{p.sales_name ? ` (${p.sales_name})` : ''}
+                        </span>
+                      );
+                    })()}
                   </div>
 
                   {/* Barcode chips berlabel kemasan */}
@@ -849,6 +870,53 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
                     />
                   </div>
                 )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-600 mb-1">Distributor / Supplier (Opsional)</label>
+                <select
+                  value={formSupplierId}
+                  onChange={(e) => {
+                    setFormSupplierId((e.target as HTMLSelectElement).value);
+                    setFormSalesName('');
+                  }}
+                  className="w-full min-h-[44px] px-3 rounded-xl bg-stone-50 border border-stone-200 text-sm"
+                >
+                  <option value="">— Belum Diatur —</option>
+                  {suppliers.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.type === 'sales_brand' ? `[Sales] ${s.name}` : `[PT] ${s.name}`}
+                    </option>
+                  ))}
+                </select>
+                {(() => {
+                  const sel = suppliers.find((x) => x.id === formSupplierId);
+                  if (!sel || sel.type === 'sales_brand') return null;
+                  const directSales = sel.sales_list ?? [];
+                  const linkedSales = suppliers.filter(
+                    (x) => x.type === 'sales_brand' && (x.distributor_ids ?? []).includes(sel.id)
+                  );
+                  const allSales = Array.from(new Set([
+                    ...directSales.map((r) => `${r.name}${r.phone ? ` (${r.phone})` : ''}`),
+                    ...linkedSales.map((r) => `${r.name}${r.phone ? ` (${r.phone})` : ''}`),
+                  ]));
+                  if (allSales.length === 0) return null;
+                  return (
+                    <div className="mt-2">
+                      <label className="block text-xs font-semibold text-stone-600 mb-1">Pilih Sales (Opsional)</label>
+                      <select
+                        value={formSalesName}
+                        onChange={(e) => setFormSalesName((e.target as HTMLSelectElement).value)}
+                        className="w-full min-h-[44px] px-3 rounded-xl bg-stone-50 border border-stone-200 text-sm"
+                      >
+                        <option value="">— Langsung Distributor (Tanpa Sales) —</option>
+                        {allSales.map((lbl) => (
+                          <option key={lbl} value={lbl}>{lbl}</option>
+                        ))}
+                      </select>
+                    </div>
+                  );
+                })()}
               </div>
               {owner && (
                 <div className="rounded-xl bg-amber-50/70 border border-amber-200 p-3 space-y-2.5">

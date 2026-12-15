@@ -308,11 +308,23 @@ export async function pullProducts(): Promise<void> {
     ? (await supabase.from('product_units').select('*').in('product_id', activeIds)).data
     : [];
 
+  const localProducts = await db.products.toArray();
+  const localProdMap = new Map(localProducts.map((lp) => [lp.id, lp]));
+  const mergedProducts = (products as Product[]).map((rp) => {
+    const lp = localProdMap.get(rp.id);
+    if (!lp) return rp;
+    return {
+      ...rp,
+      supplier_id: rp.supplier_id ?? lp.supplier_id,
+      sales_name: rp.sales_name ?? lp.sales_name,
+    };
+  });
+
   await pullTx([db.products, db.product_barcodes, db.product_units], async () => {
     await db.products.clear();
     await db.product_barcodes.clear();
     await db.product_units.clear();
-    if (products.length > 0) await db.products.bulkPut(products as Product[]);
+    if (mergedProducts.length > 0) await db.products.bulkPut(mergedProducts);
     if (barcodes && barcodes.length > 0) await db.product_barcodes.bulkPut(barcodes as ProductBarcode[]);
     if (punits && punits.length > 0) await db.product_units.bulkPut(punits);
   });
@@ -363,7 +375,19 @@ export async function pullSuppliers(): Promise<void> {
   const supabase = getSupabase();
   const { data, error } = await supabase.from('suppliers').select('*');
   if (error || !data) return;
-  await db.suppliers.bulkPut(data as Supplier[]);
+  const existing = await db.suppliers.toArray();
+  const existingMap = new Map(existing.map((s) => [s.id, s]));
+  const merged = (data as Supplier[]).map((remote) => {
+    const local = existingMap.get(remote.id);
+    if (!local) return remote;
+    return {
+      ...remote,
+      type: remote.type ?? local.type,
+      sales_list: remote.sales_list ?? local.sales_list,
+      distributor_ids: remote.distributor_ids ?? local.distributor_ids,
+    };
+  });
+  await db.suppliers.bulkPut(merged);
 }
 
 export async function pullCustomers(): Promise<void> {
@@ -539,7 +563,11 @@ export async function pushSuppliers(): Promise<void> {
   if (sups.length === 0) return;
   const supabase = getSupabase();
   const { error } = await supabase.from('suppliers').upsert(sups, { onConflict: 'id' });
-  if (error) logPushError('[sync] pushSuppliers error:', error.message);
+  if (error) {
+    const core = sups.map(({ id, name, phone, address, note }) => ({ id, name, phone, address, note }));
+    const { error: fallbackErr } = await supabase.from('suppliers').upsert(core, { onConflict: 'id' });
+    if (fallbackErr) logPushError('[sync] pushSuppliers error:', fallbackErr.message);
+  }
 }
 
 export async function pushCategoriesAndUnits(): Promise<void> {

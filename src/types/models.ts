@@ -34,6 +34,8 @@ export interface Product {
   track_expiry: boolean;
   active: boolean;
   display_qty?: number;
+  supplier_id?: string;
+  sales_name?: string;
   photo_url?: string;
   created_at: string;
   updated_at?: string;
@@ -61,12 +63,22 @@ export interface ProductUnit {
   sell_price?: number;
 }
 
+export interface SupplierSalesRep {
+  id: string;
+  name: string;
+  phone?: string;
+}
+
 export interface Supplier {
   id: string;
   name: string;
   phone: string;
   address: string;
   note: string;
+  type?: 'distributor' | 'sales_brand';
+  brand?: string;
+  sales_list?: SupplierSalesRep[];
+  distributor_ids?: string[];
 }
 
 export type CustomerType = 'umum' | 'langganan' | 'reseller';

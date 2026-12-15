@@ -24,7 +24,9 @@ import { KehilanganPage } from './pages/KehilanganPage';
 import { MasterBarangPage } from './pages/gudang/MasterBarangPage';
 import { LogMutasiPage } from './pages/gudang/LogMutasiPage';
 import { StokGudangPage } from './pages/gudang/StokGudangPage';
+import { BarangNonSupplierPage } from './pages/gudang/BarangNonSupplierPage';
 import { SupplierPage } from './pages/gudang/SupplierPage';
+import { BarangSupplierPage } from './pages/gudang/BarangSupplierPage';
 import { Icon, type IconName } from './components/Icon';
 
 const FOOTER_NAV: Array<{ id: NavTab; label: string; icon: IconName }> = [
@@ -49,7 +51,12 @@ const GUDANG_SUBMENU: Array<{ id: NavTab; fullLabel: string }> = [
   { id: 'gudang-master', fullLabel: 'Master Barang' },
   { id: 'gudang-mutasi', fullLabel: 'Log Mutasi' },
   { id: 'gudang-stok', fullLabel: 'Stok Gudang & Display' },
-  { id: 'gudang-supplier', fullLabel: 'Supplier' },
+  { id: 'gudang-non-supplier', fullLabel: 'Barang Non Supplier' },
+];
+
+const SUPPLIER_SUBMENU: Array<{ id: NavTab; fullLabel: string }> = [
+  { id: 'gudang-supplier', fullLabel: 'Kelola Supplier' },
+  { id: 'supplier-barang', fullLabel: 'Barang Supplier' },
 ];
 
 const ADMIN_NAV: Array<{ id: NavTab; fullLabel: string; icon: IconName }> = [
@@ -77,7 +84,9 @@ const PAGE_TITLES: Record<NavTab, string> = {
   'gudang-master': 'Master Barang',
   'gudang-mutasi': 'Log Mutasi',
   'gudang-stok': 'Stok Gudang & Display',
-  'gudang-supplier': 'Supplier',
+  'gudang-non-supplier': 'Barang Non Supplier',
+  'gudang-supplier': 'Kelola Supplier',
+  'supplier-barang': 'Barang Supplier',
   'admin-masuk': 'Edit Barang Masuk',
   'admin-keluar': 'Kelola Barang Keluar',
   'admin-online': 'Kelola Jualan Online',
@@ -311,7 +320,9 @@ export function App() {
         {tab === 'gudang-master' && owner && <MasterBarangPage user={user} />}
         {tab === 'gudang-mutasi' && owner && <LogMutasiPage />}
         {tab === 'gudang-stok' && owner && <StokGudangPage />}
+        {tab === 'gudang-non-supplier' && owner && <BarangNonSupplierPage user={user} />}
         {tab === 'gudang-supplier' && owner && <SupplierPage user={user} />}
+        {tab === 'supplier-barang' && owner && <BarangSupplierPage />}
         {tab === 'admin-masuk' && owner && <KelolaMasukPage user={user} />}
         {(tab === 'admin-keluar' || tab === 'admin-kasir') && owner && <KelolaKeluarPage user={user} />}
         {tab === 'admin-riwayat-kasir' && owner && <RiwayatKasirPage user={user} adminMode />}
@@ -394,6 +405,31 @@ export function App() {
                       <div className="ml-5 pl-3 border-l-2 border-amber-200/80 space-y-0.5">
                         {GUDANG_SUBMENU.map((sub) => {
                           const active = tab === sub.id || (sub.id === 'gudang-master' && tab === 'admin-barang');
+                          return (
+                            <button
+                              key={sub.id}
+                              type="button"
+                              onClick={() => selectTab(sub.id)}
+                              className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer transition ${
+                                active ? 'bg-amber-50 text-amber-800' : 'text-stone-600 hover:bg-stone-50'
+                              }`}
+                            >
+                              {sub.fullLabel}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Main Menu: Supplier + 2 Submenu */}
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-3 px-3 py-2 text-sm font-bold text-stone-800">
+                        <Icon name="inbox" className="w-5 h-5 shrink-0 text-amber-700" />
+                        <span>Supplier</span>
+                      </div>
+                      <div className="ml-5 pl-3 border-l-2 border-amber-200/80 space-y-0.5">
+                        {SUPPLIER_SUBMENU.map((sub) => {
+                          const active = tab === sub.id;
                           return (
                             <button
                               key={sub.id}

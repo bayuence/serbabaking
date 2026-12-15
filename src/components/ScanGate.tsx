@@ -100,6 +100,7 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
   const [units, setUnits] = useState<Unit[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [selectedSupplierId, setSelectedSupplierId] = useState<string>('');
+  const [selectedSalesName, setSelectedSalesName] = useState<string>('');
   const [location, setLocation] = useState<'gudang' | 'display'>('gudang');
   const [manualQuery, setManualQuery] = useState('');
   const [showScanner, setShowScanner] = useState(false);
@@ -974,22 +975,67 @@ export function ScanGate({ onConfirm, showOwnerPrice = false, userId }: ScanGate
           </div>
 
           <div>
-            <label class={labelCls}>Nama Supplier <span class="text-rose-600">*</span></label>
+            <label class={labelCls}>Distributor / Sales <span class="text-rose-600">*</span></label>
             {suppliers.length === 0 ? (
               <div class="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs font-semibold text-amber-800">
-                Tambah di <strong>Gudang &rarr; Supplier</strong>.
+                Tambah di <strong>Supplier &rarr; Kelola Supplier</strong>.
               </div>
             ) : (
-              <select
-                class={inputCls}
-                value={selectedSupplierId}
-                onChange={(e) => setSelectedSupplierId((e.target as HTMLSelectElement).value)}
-              >
-                <option value="">— Pilih Supplier —</option>
-                {suppliers.map((s) => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
-                ))}
-              </select>
+              <>
+                <select
+                  class={inputCls}
+                  value={selectedSupplierId}
+                  onChange={(e) => {
+                    setSelectedSupplierId((e.target as HTMLSelectElement).value);
+                    setSelectedSalesName('');
+                  }}
+                >
+                  <option value="">— Pilih Distributor / Sales —</option>
+                  {suppliers.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.type === 'sales_brand' ? `[Sales] ${s.name}` : `[PT] ${s.name}`}
+                    </option>
+                  ))}
+                </select>
+                {(() => {
+                  const sel = suppliers.find((x) => x.id === selectedSupplierId);
+                  if (!sel) return null;
+                  if (sel.type === 'sales_brand') {
+                    const pts = (sel.distributor_ids ?? [])
+                      .map((id) => suppliers.find((x) => x.id === id)?.name)
+                      .filter(Boolean);
+                    return pts.length > 0 ? (
+                      <div class="mt-1.5 text-[11px] font-semibold text-purple-700 bg-purple-50 border border-purple-200 rounded-lg px-2.5 py-1">
+                        Ikut PT: {pts.join(', ')}
+                      </div>
+                    ) : null;
+                  }
+                  const directSales = sel.sales_list ?? [];
+                  const linkedSales = suppliers.filter(
+                    (x) => x.type === 'sales_brand' && (x.distributor_ids ?? []).includes(sel.id)
+                  );
+                  const allSales = [
+                    ...directSales.map((r) => ({ key: `d-${r.id}`, label: `${r.name}${r.phone ? ` (${r.phone})` : ''}` })),
+                    ...linkedSales.map((r) => ({ key: `b-${r.id}`, label: `${r.name}${r.phone ? ` (${r.phone})` : ''}` })),
+                  ];
+                  if (allSales.length === 0) return null;
+                  return (
+                    <div class="mt-2">
+                      <label class={labelCls}>Pilih Sales (Opsional)</label>
+                      <select
+                        class={inputCls}
+                        value={selectedSalesName}
+                        onChange={(e) => setSelectedSalesName((e.target as HTMLSelectElement).value)}
+                      >
+                        <option value="">— Langsung Distributor (Tanpa Sales) —</option>
+                        {allSales.map((rep) => (
+                          <option key={rep.key} value={rep.label}>{rep.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                  );
+                })()}
+              </>
             )}
           </div>
         </div>
