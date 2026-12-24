@@ -571,16 +571,13 @@ export async function pushSuppliers(): Promise<void> {
   const sups = await db.suppliers.toArray();
   if (sups.length === 0) return;
   const supabase = getSupabase();
-  const { error } = await supabase.from('suppliers').upsert(sups, { onConflict: 'id' });
-  if (error) {
-    const core = sups.map(({ id, name, phone, address, note, type, sales_list, distributor_ids }) => {
-      const baseNote = (note ?? '').split('__META__:')[0].trim();
-      const metaStr = JSON.stringify({ type, sales_list, distributor_ids });
-      return { id, name, phone, address, note: `${baseNote ? baseNote + ' ' : ''}__META__:${metaStr}` };
-    });
-    const { error: fallbackErr } = await supabase.from('suppliers').upsert(core, { onConflict: 'id' });
-    if (fallbackErr) logPushError('[sync] pushSuppliers error:', fallbackErr.message);
-  }
+  const core = sups.map(({ id, name, phone, address, note, type, sales_list, distributor_ids }) => {
+    const baseNote = (note ?? '').split('__META__:')[0].trim();
+    const metaStr = JSON.stringify({ type, sales_list, distributor_ids });
+    return { id, name, phone, address, note: `${baseNote ? baseNote + ' ' : ''}__META__:${metaStr}` };
+  });
+  const { error } = await supabase.from('suppliers').upsert(core, { onConflict: 'id' });
+  if (error) logPushError('[sync] pushSuppliers error:', error.message);
 }
 
 export async function pushCategoriesAndUnits(): Promise<void> {

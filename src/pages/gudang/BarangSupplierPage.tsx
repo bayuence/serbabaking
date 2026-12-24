@@ -101,6 +101,39 @@ export function BarangSupplierPage() {
       }
     }
 
+    // Pastikan barang yang sudah diatur supplier_id di Master Barang / Barang Non Supplier tetap tampil
+    for (const prod of prodList) {
+      if (!prod.active || !prod.supplier_id) continue;
+      const key = `${prod.supplier_id}::${prod.id}`;
+      if (agg.has(key)) continue;
+      const sup = supMap.get(prod.supplier_id);
+      const supType = sup?.type ?? 'distributor';
+      const linkedSales = sup
+        ? supType === 'distributor'
+          ? [
+              ...(sup.sales_list ?? []).map((r) => r.name),
+              ...supList
+                .filter((x) => x.type === 'sales_brand' && (x.distributor_ids ?? []).includes(sup.id))
+                .map((x) => x.name),
+            ]
+          : [sup.name]
+        : [];
+      agg.set(key, {
+        supplierId: prod.supplier_id,
+        supplierName: sup?.name ?? 'Supplier Tidak Diketahui',
+        supplierType: supType,
+        distributorIds: sup?.distributor_ids ?? [],
+        salesNames: Array.from(new Set(linkedSales.filter(Boolean))),
+        product: prod,
+        unitName: unitMap.get(prod.base_unit_id)?.name ?? 'pcs',
+        totalQtyBase: 0,
+        receiptCount: 0,
+        lastBuyPrice: prod.buy_price_last ?? 0,
+        lastReceivedAt: prod.updated_at || prod.created_at,
+        currentStock: stockMap[prod.id] ?? 0,
+      });
+    }
+
     const sortedRows = Array.from(agg.values()).sort((a, b) =>
       b.lastReceivedAt.localeCompare(a.lastReceivedAt)
     );
