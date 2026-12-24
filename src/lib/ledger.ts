@@ -1,4 +1,5 @@
 import { db } from './db';
+import { getSupabase } from './supabase';
 import { newId } from './format';
 import type {
   PaymentMethod,
@@ -327,6 +328,24 @@ export async function recordSale(params: {
       });
     }
   );
+
+  // Pengurangan stok atomic di server Supabase agar anti-bentrok antar HP
+  if (typeof navigator !== 'undefined' && navigator.onLine) {
+    const supabase = getSupabase();
+    Promise.all(
+      params.items.map(async (it) => {
+        const pu = await db.product_units
+          .where('[product_id+unit_id]')
+          .equals([it.productId, it.unitId])
+          .first();
+        const qtyBase = it.qty * (pu?.factor_to_base ?? 1);
+        return supabase.rpc('deduct_stock_atomic', {
+          p_product_id: it.productId,
+          p_qty_base: qtyBase,
+        });
+      })
+    ).catch(() => {});
+  }
 
   return createdSale;
 }

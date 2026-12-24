@@ -63,6 +63,7 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
   const [formBulkBarcode, setFormBulkBarcode] = useState('');
   const [scanFieldTarget, setScanFieldTarget] = useState<'unit' | 'bulk' | null>(null);
   const [formStockQty, setFormStockQty] = useState('');
+  const [formInitialStock, setFormInitialStock] = useState(0);
   const [formDisplayQty, setFormDisplayQty] = useState('0');
   const [formMinStock, setFormMinStock] = useState('5');
   const [formNewBarcode, setFormNewBarcode] = useState('');
@@ -203,6 +204,7 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
     setFormBulkBuyPrice(''); setFormBulkSellPrice(''); setFormBulkBarcode('');
     setScanFieldTarget(null);
     setFormStockQty('0');
+    setFormInitialStock(0);
     setFormDisplayQty('0');
     setFormMinStock('5'); setFormNewBarcode('2000' + Date.now().toString().slice(-9));
     setFormSupplierId('');
@@ -237,7 +239,9 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
     setFormBulkSellPrice(bulk?.sell_price && bulk.sell_price > 0 ? formatRibuan(bulk.sell_price) : '');
     setFormBulkBarcode('');
     setScanFieldTarget(null);
-    setFormStockQty(String(stockMap[p.id] ?? 0));
+    const initStk = stockMap[p.id] ?? 0;
+    setFormStockQty(String(initStk));
+    setFormInitialStock(initStk);
     setFormMinStock(String(p.min_stock)); setFormNewBarcode('');
     setShowForm(true);
   };
@@ -388,11 +392,11 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
         }
       }
 
-      // Penyesuaian stok langsung dari Master Barang
+      // Penyesuaian stok langsung dari Master Barang (hanya jika angka stok memang diubah oleh user)
       const desiredStock = parseFloat(formStockQty);
-      if (!isNaN(desiredStock) && desiredStock >= 0) {
+      if (!isNaN(desiredStock) && desiredStock >= 0 && Math.abs(desiredStock - formInitialStock) > 0.0001) {
         const currentStock = editing ? (stockMap[editing.id] ?? 0) : 0;
-        const diff = desiredStock - currentStock;
+        const diff = desiredStock - formInitialStock;
         if (Math.abs(diff) > 0.0001) {
           if (diff > 0) {
             const batchId = newId();
