@@ -135,7 +135,7 @@ export function BarangNonSupplierPage({ user }: Props) {
                     </option>
                     {suppliers.map((s) => (
                       <option key={s.id} value={s.id}>
-                        {s.type === 'sales_brand' ? `[Sales] ${s.name}` : `[PT] ${s.name}`}
+                        {s.type === 'sales_brand' ? `[Sales] ${s.name}` : `[Distributor] ${s.name}`}
                       </option>
                     ))}
                   </select>

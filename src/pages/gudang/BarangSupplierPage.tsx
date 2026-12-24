@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { db } from '../../lib/db';
+import { fullSync } from '../../lib/sync';
 import type { Product, Supplier, Unit } from '../../types/models';
 import { formatDateTime, formatQty, formatRupiah } from '../../lib/format';
 import { Icon } from '../../components/Icon';
@@ -25,93 +26,111 @@ export function BarangSupplierPage() {
   const [selectedPtId, setSelectedPtId] = useState<string>('all');
   const [selectedSalesId, setSelectedSalesId] = useState<string>('all');
   const [search, setSearch] = useState('');
+  const [savingId, setSavingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      setLoading(true);
-      const [supList, prodList, unitList, recList, recItems, batches] = await Promise.all([
-        db.suppliers.toArray(),
-        db.products.toArray(),
-        db.units.toArray(),
-        db.receipts.toArray(),
-        db.receipt_items.toArray(),
-        db.stock_batches.toArray(),
-      ]);
-      if (!active) return;
+  const loadData = async () => {
+    setLoading(true);
+    const [supList, prodList, unitList, recList, recItems, batches] = await Promise.all([
+      db.suppliers.toArray(),
+      db.products.toArray(),
+      db.units.toArray(),
+      db.receipts.toArray(),
+      db.receipt_items.toArray(),
+      db.stock_batches.toArray(),
+    ]);
 
-      const supMap = new Map<string, Supplier>(supList.map((s) => [s.id, s]));
-      const prodMap = new Map<string, Product>(prodList.map((p) => [p.id, p]));
-      const unitMap = new Map<string, Unit>(unitList.map((u) => [u.id, u]));
-      const recMap = new Map(recList.map((r) => [r.id, r]));
+    const supMap = new Map<string, Supplier>(supList.map((s) => [s.id, s]));
+    const prodMap = new Map<string, Product>(prodList.map((p) => [p.id, p]));
+    const unitMap = new Map<string, Unit>(unitList.map((u) => [u.id, u]));
+    const recMap = new Map(recList.map((r) => [r.id, r]));
 
-      const stockMap: Record<string, number> = {};
-      for (const b of batches) {
-        stockMap[b.product_id] = (stockMap[b.product_id] || 0) + b.qty_remaining_base;
-      }
+    const stockMap: Record<string, number> = {};
+    for (const b of batches) {
+      stockMap[b.product_id] = (stockMap[b.product_id] || 0) + b.qty_remaining_base;
+    }
 
-      const agg = new Map<string, SupplierProductRow>();
-      for (const item of recItems) {
-        const rec = recMap.get(item.receipt_id);
-        if (!rec || !rec.supplier_id) continue;
-        const prod = prodMap.get(item.product_id);
-        if (!prod) continue;
-        const sup = supMap.get(rec.supplier_id);
-        const key = `${rec.supplier_id}::${prod.id}`;
-        const existing = agg.get(key);
-        const qtyBase = Number(item.qty_base) || 0;
-        const buyPrice = Number(item.buy_price) || 0;
+    const agg = new Map<string, SupplierProductRow>();
+    for (const item of recItems) {
+      const rec = recMap.get(item.receipt_id);
+      if (!rec || !rec.supplier_id) continue;
+      const prod = prodMap.get(item.product_id);
+      if (!prod) continue;
+      const effectiveSupId = prod.supplier_id || rec.supplier_id;
+      const sup = supMap.get(effectiveSupId);
+      const key = `${effectiveSupId}::${prod.id}`;
+      const existing = agg.get(key);
+      const qtyBase = Number(item.qty_base) || 0;
+      const buyPrice = Number(item.buy_price) || 0;
 
-        const supType = sup?.type ?? 'distributor';
-        const linkedSales = sup
-          ? supType === 'distributor'
-            ? [
-                ...(sup.sales_list ?? []).map((r) => r.name),
-                ...supList
-                  .filter((x) => x.type === 'sales_brand' && (x.distributor_ids ?? []).includes(sup.id))
-                  .map((x) => x.name),
-              ]
-            : [sup.name]
-          : [];
-        const uniqueSales = Array.from(new Set(linkedSales.filter(Boolean)));
+      const supType = sup?.type ?? 'distributor';
+      const linkedSales = sup
+        ? supType === 'distributor'
+          ? [
+              ...(sup.sales_list ?? []).map((r) => r.name),
+              ...supList
+                .filter((x) => x.type === 'sales_brand' && (x.distributor_ids ?? []).includes(sup.id))
+                .map((x) => x.name),
+            ]
+          : [sup.name]
+        : [];
+      const uniqueSales = Array.from(new Set(linkedSales.filter(Boolean)));
 
-        if (!existing) {
-          agg.set(key, {
-            supplierId: rec.supplier_id,
-            supplierName: sup?.name ?? 'Supplier Tidak Diketahui',
-            supplierType: supType,
-            distributorIds: sup?.distributor_ids ?? [],
-            salesNames: uniqueSales,
-            product: prod,
-            unitName: unitMap.get(prod.base_unit_id)?.name ?? 'pcs',
-            totalQtyBase: qtyBase,
-            receiptCount: 1,
-            lastBuyPrice: buyPrice,
-            lastReceivedAt: rec.received_at,
-            currentStock: stockMap[prod.id] ?? 0,
-          });
-        } else {
-          existing.totalQtyBase += qtyBase;
-          existing.receiptCount += 1;
-          if (rec.received_at >= existing.lastReceivedAt) {
-            existing.lastReceivedAt = rec.received_at;
-            if (buyPrice > 0) existing.lastBuyPrice = buyPrice;
-          }
+      if (!existing) {
+        agg.set(key, {
+          supplierId: effectiveSupId,
+          supplierName: sup?.name ?? 'Supplier Tidak Diketahui',
+          supplierType: supType,
+          distributorIds: sup?.distributor_ids ?? [],
+          salesNames: uniqueSales,
+          product: prod,
+          unitName: unitMap.get(prod.base_unit_id)?.name ?? 'pcs',
+          totalQtyBase: qtyBase,
+          receiptCount: 1,
+          lastBuyPrice: buyPrice,
+          lastReceivedAt: rec.received_at,
+          currentStock: stockMap[prod.id] ?? 0,
+        });
+      } else {
+        existing.totalQtyBase += qtyBase;
+        existing.receiptCount += 1;
+        if (rec.received_at >= existing.lastReceivedAt) {
+          existing.lastReceivedAt = rec.received_at;
+          if (buyPrice > 0) existing.lastBuyPrice = buyPrice;
         }
       }
+    }
 
-      const sortedRows = Array.from(agg.values()).sort((a, b) =>
-        b.lastReceivedAt.localeCompare(a.lastReceivedAt)
-      );
-      setSuppliers(supList.sort((a, b) => a.name.localeCompare(b.name)));
-      setRows(sortedRows);
-      setLoading(false);
-    })();
-    return () => {
-      active = false;
-    };
+    const sortedRows = Array.from(agg.values()).sort((a, b) =>
+      b.lastReceivedAt.localeCompare(a.lastReceivedAt)
+    );
+    setSuppliers(supList.sort((a, b) => a.name.localeCompare(b.name)));
+    setRows(sortedRows);
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    loadData();
   }, []);
+
+  const handleUpdateProductSupplier = async (
+    product: Product,
+    supplierId: string,
+    salesName: string
+  ) => {
+    setSavingId(product.id);
+    try {
+      await db.products.update(product.id, {
+        supplier_id: supplierId || undefined,
+        sales_name: salesName || undefined,
+        updated_at: new Date().toISOString(),
+      });
+      await loadData();
+      if (navigator.onLine) fullSync({ push: true }).catch(() => {});
+    } finally {
+      setSavingId(null);
+    }
+  };
 
   const distributors = useMemo(
     () => suppliers.filter((s) => s.type !== 'sales_brand'),
@@ -207,6 +226,11 @@ export function BarangSupplierPage() {
             class="w-full min-h-[42px] pl-10 pr-3.5 rounded-xl border border-stone-200 bg-stone-50 text-xs text-stone-800"
           />
         </div>
+        {!loading && (
+          <div class="text-xs font-semibold text-stone-500 pt-0.5">
+            Menampilkan <strong class="text-stone-800">{filtered.length}</strong> barang
+          </div>
+        )}
       </div>
 
       {loading ? (
@@ -236,18 +260,74 @@ export function BarangSupplierPage() {
 
               <div class="flex flex-wrap gap-1.5">
                 <span class="text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full">
-                  {r.supplierType === 'sales_brand' ? 'Sales' : 'PT'}: {r.supplierName}
+                  {r.supplierType === 'sales_brand' ? `Sales: ${r.supplierName}` : `Distributor: ${r.supplierName}`}
                 </span>
-                {r.supplierType === 'distributor' &&
-                  r.salesNames.map((sn) => (
-                    <span
-                      key={sn}
-                      class="text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200 px-2 py-0.5 rounded-full"
-                    >
-                      Sales: {sn}
-                    </span>
-                  ))}
+                {r.product.sales_name && (
+                  <span class="text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200 px-2 py-0.5 rounded-full">
+                    Sales: {r.product.sales_name}
+                  </span>
+                )}
               </div>
+
+              {(() => {
+                const currentSupId = r.product.supplier_id || r.supplierId;
+                const selSup = suppliers.find((s) => s.id === currentSupId);
+                const ptSales =
+                  selSup && selSup.type !== 'sales_brand'
+                    ? Array.from(
+                        new Set([
+                          ...(selSup.sales_list ?? []).map((x) => `${x.name}${x.phone ? ` (${x.phone})` : ''}`),
+                          ...suppliers
+                            .filter((x) => x.type === 'sales_brand' && (x.distributor_ids ?? []).includes(selSup.id))
+                            .map((x) => `${x.name}${x.phone ? ` (${x.phone})` : ''}`),
+                        ])
+                      )
+                    : [];
+                return (
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                    <select
+                      disabled={savingId === r.product.id}
+                      value={currentSupId}
+                      onChange={(e) =>
+                        handleUpdateProductSupplier(
+                          r.product,
+                          (e.target as HTMLSelectElement).value,
+                          ''
+                        )
+                      }
+                      class="w-full min-h-[38px] px-2.5 rounded-xl border border-stone-200 bg-stone-50 text-xs font-semibold text-stone-800"
+                    >
+                      <option value="">— Pilih Distributor / PT —</option>
+                      {suppliers.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.type === 'sales_brand' ? `[Sales] ${s.name}` : `[Distributor] ${s.name}`}
+                        </option>
+                      ))}
+                    </select>
+                    {ptSales.length > 0 && (
+                      <select
+                        disabled={savingId === r.product.id}
+                        value={r.product.sales_name ?? ''}
+                        onChange={(e) =>
+                          handleUpdateProductSupplier(
+                            r.product,
+                            currentSupId,
+                            (e.target as HTMLSelectElement).value
+                          )
+                        }
+                        class="w-full min-h-[38px] px-2.5 rounded-xl border border-teal-200 bg-teal-50/50 text-xs font-semibold text-teal-900"
+                      >
+                        <option value="">— Langsung Distributor (Tanpa Sales) —</option>
+                        {ptSales.map((lbl) => (
+                          <option key={lbl} value={lbl}>
+                            {lbl}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                );
+              })()}
 
               <div class="grid grid-cols-3 gap-2 bg-stone-50 rounded-xl p-2.5 text-xs">
                 <div>

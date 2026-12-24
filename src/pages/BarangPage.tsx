@@ -643,7 +643,7 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
                       if (!sup) return null;
                       return (
                         <span className="text-[10px] font-bold bg-stone-100 text-stone-700 border border-stone-200 px-2 py-0.5 rounded-full">
-                          {sup.type === 'sales_brand' ? 'Sales' : 'PT'}: {sup.name}{p.sales_name ? ` (${p.sales_name})` : ''}
+                          {sup.type === 'sales_brand' ? `Sales: ${sup.name}` : `Distributor: ${sup.name}`}{p.sales_name ? ` (${p.sales_name})` : ''}
                         </span>
                       );
                     })()}
@@ -890,7 +890,7 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
                   <option value="">— Belum Diatur —</option>
                   {suppliers.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.type === 'sales_brand' ? `[Sales] ${s.name}` : `[PT] ${s.name}`}
+                      {s.type === 'sales_brand' ? `[Sales] ${s.name}` : `[Distributor] ${s.name}`}
                     </option>
                   ))}
                 </select>
