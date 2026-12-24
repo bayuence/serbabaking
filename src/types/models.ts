@@ -36,6 +36,7 @@ export interface Product {
   display_qty?: number;
   supplier_id?: string;
   sales_name?: string;
+  supplier_links?: Array<{ supplier_id: string; sales_name?: string }>;
   photo_url?: string;
   created_at: string;
   updated_at?: string;

@@ -68,6 +68,7 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
   const [formNewBarcode, setFormNewBarcode] = useState('');
   const [formSupplierId, setFormSupplierId] = useState('');
   const [formSalesName, setFormSalesName] = useState('');
+  const [formSupplierLinks, setFormSupplierLinks] = useState<Array<{ supplier_id: string; sales_name?: string }>>([]);
 
   const [labelTarget, setLabelTarget] = useState<{
     name: string; barcode: string; sellPrice: number; unitName: string;
@@ -206,6 +207,7 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
     setFormMinStock('5'); setFormNewBarcode('2000' + Date.now().toString().slice(-9));
     setFormSupplierId('');
     setFormSalesName('');
+    setFormSupplierLinks([]);
     setShowForm(true);
   };
 
@@ -217,6 +219,13 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
     setFormUnitId(p.base_unit_id);
     setFormSupplierId(p.supplier_id ?? '');
     setFormSalesName(p.sales_name ?? '');
+    setFormSupplierLinks(
+      p.supplier_links && p.supplier_links.length > 0
+        ? p.supplier_links
+        : p.supplier_id
+        ? [{ supplier_id: p.supplier_id, sales_name: p.sales_name }]
+        : []
+    );
     setFormDisplayQty(String(p.display_qty ?? 0));
     setFormBuyPrice(p.buy_price_last > 0 ? formatRibuan(p.buy_price_last) : '');
     setFormSellPrice(p.sell_price > 0 ? formatRibuan(p.sell_price) : '');
@@ -259,8 +268,14 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
         buy_price_last: buyNum,
         sell_price: sellNum,
         min_stock: Number(formMinStock) || 0,
-        supplier_id: formSupplierId || undefined,
-        sales_name: formSalesName || undefined,
+        supplier_id: (formSupplierLinks[0]?.supplier_id || formSupplierId) || undefined,
+        sales_name: (formSupplierLinks[0]?.sales_name || formSalesName) || undefined,
+        supplier_links:
+          formSupplierLinks.length > 0
+            ? formSupplierLinks
+            : formSupplierId
+            ? [{ supplier_id: formSupplierId, sales_name: formSalesName || undefined }]
+            : [],
         display_qty: Math.max(0, parseFloat(formDisplayQty) || 0),
         updated_at: nowIso,
         updated_by: user.id,
@@ -288,8 +303,14 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
         base_unit_id: formUnitId, buy_price_last: buyNum,
         sell_price: sellNum, wholesale_price: 0,
         min_stock: Number(formMinStock) || 5, track_expiry: true, active: true,
-        supplier_id: formSupplierId || undefined,
-        sales_name: formSalesName || undefined,
+        supplier_id: (formSupplierLinks[0]?.supplier_id || formSupplierId) || undefined,
+        sales_name: (formSupplierLinks[0]?.sales_name || formSalesName) || undefined,
+        supplier_links:
+          formSupplierLinks.length > 0
+            ? formSupplierLinks
+            : formSupplierId
+            ? [{ supplier_id: formSupplierId, sales_name: formSalesName || undefined }]
+            : [],
         display_qty: Math.max(0, parseFloat(formDisplayQty) || 0),
         created_at: nowIso,
         updated_at: nowIso,
@@ -638,15 +659,24 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
                         Harga Belum Diatur
                       </span>
                     )}
-                    {p.supplier_id && (() => {
-                      const sup = suppliers.find((s) => s.id === p.supplier_id);
+                    {(p.supplier_links && p.supplier_links.length > 0
+                      ? p.supplier_links
+                      : p.supplier_id
+                      ? [{ supplier_id: p.supplier_id, sales_name: p.sales_name }]
+                      : []
+                    ).map((lnk, idx) => {
+                      const sup = suppliers.find((s) => s.id === lnk.supplier_id);
                       if (!sup) return null;
                       return (
-                        <span className="text-[10px] font-bold bg-stone-100 text-stone-700 border border-stone-200 px-2 py-0.5 rounded-full">
-                          {sup.type === 'sales_brand' ? `Sales: ${sup.name}` : `Distributor: ${sup.name}`}{p.sales_name ? ` (${p.sales_name})` : ''}
+                        <span
+                          key={`${lnk.supplier_id}-${idx}`}
+                          className="text-[10px] font-bold bg-stone-100 text-stone-700 border border-stone-200 px-2 py-0.5 rounded-full"
+                        >
+                          {sup.type === 'sales_brand' ? `Sales: ${sup.name}` : `Distributor: ${sup.name}`}
+                          {lnk.sales_name ? ` (${lnk.sales_name})` : ''}
                         </span>
                       );
-                    })()}
+                    })}
                   </div>
 
                   {/* Barcode chips berlabel kemasan */}
@@ -878,22 +908,70 @@ export function BarangPage({ user, adminMode = false }: BarangPageProps) {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-stone-600 mb-1">Distributor / Supplier (Opsional)</label>
-                <select
-                  value={formSupplierId}
-                  onChange={(e) => {
-                    setFormSupplierId((e.target as HTMLSelectElement).value);
-                    setFormSalesName('');
-                  }}
-                  className="w-full min-h-[44px] px-3 rounded-xl bg-stone-50 border border-stone-200 text-sm"
-                >
-                  <option value="">— Belum Diatur —</option>
-                  {suppliers.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.type === 'sales_brand' ? `[Sales] ${s.name}` : `[Distributor] ${s.name}`}
-                    </option>
-                  ))}
-                </select>
+                <label className="block text-xs font-semibold text-stone-600 mb-1">Distributor / Supplier & Sales (Bisa Lebih Dari 1)</label>
+                {formSupplierLinks.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 mb-2">
+                    {formSupplierLinks.map((lnk, idx) => {
+                      const sup = suppliers.find((s) => s.id === lnk.supplier_id);
+                      return (
+                        <span
+                          key={`${lnk.supplier_id}-${idx}`}
+                          className="inline-flex items-center gap-1.5 text-[11px] font-bold bg-amber-50 text-amber-900 border border-amber-200 px-2.5 py-1 rounded-xl"
+                        >
+                          <span>
+                            {sup?.type === 'sales_brand' ? `Sales: ${sup.name}` : `Distributor: ${sup?.name ?? '?'}`}
+                            {lnk.sales_name ? ` (${lnk.sales_name})` : ''}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setFormSupplierLinks((prev) => prev.filter((_, i) => i !== idx))}
+                            className="text-rose-600 font-extrabold cursor-pointer"
+                          >
+                            &times;
+                          </button>
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+                <div className="flex gap-1.5">
+                  <select
+                    value={formSupplierId}
+                    onChange={(e) => {
+                      setFormSupplierId((e.target as HTMLSelectElement).value);
+                      setFormSalesName('');
+                    }}
+                    className="flex-1 min-h-[42px] px-3 rounded-xl bg-stone-50 border border-stone-200 text-sm"
+                  >
+                    <option value="">— Pilih Distributor / Sales —</option>
+                    {suppliers.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.type === 'sales_brand' ? `[Sales] ${s.name}` : `[Distributor] ${s.name}`}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={!formSupplierId}
+                    onClick={() => {
+                      if (!formSupplierId) return;
+                      const exists = formSupplierLinks.some(
+                        (x) => x.supplier_id === formSupplierId && (x.sales_name ?? '') === formSalesName
+                      );
+                      if (!exists) {
+                        setFormSupplierLinks((prev) => [
+                          ...prev,
+                          { supplier_id: formSupplierId, sales_name: formSalesName || undefined },
+                        ]);
+                      }
+                      setFormSupplierId('');
+                      setFormSalesName('');
+                    }}
+                    class="px-3 min-h-[42px] rounded-xl bg-amber-700 disabled:bg-stone-300 text-white text-xs font-bold shrink-0 cursor-pointer"
+                  >
+                    + Tambah
+                  </button>
+                </div>
                 {(() => {
                   const sel = suppliers.find((x) => x.id === formSupplierId);
                   if (!sel || sel.type === 'sales_brand') return null;

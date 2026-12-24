@@ -101,37 +101,45 @@ export function BarangSupplierPage() {
       }
     }
 
-    // Pastikan barang yang sudah diatur supplier_id di Master Barang / Barang Non Supplier tetap tampil
+    // Pastikan barang yang sudah diatur supplier_id / supplier_links di Master Barang / Barang Non Supplier tetap tampil
     for (const prod of prodList) {
-      if (!prod.active || !prod.supplier_id) continue;
-      const key = `${prod.supplier_id}::${prod.id}`;
-      if (agg.has(key)) continue;
-      const sup = supMap.get(prod.supplier_id);
-      const supType = sup?.type ?? 'distributor';
-      const linkedSales = sup
-        ? supType === 'distributor'
-          ? [
-              ...(sup.sales_list ?? []).map((r) => r.name),
-              ...supList
-                .filter((x) => x.type === 'sales_brand' && (x.distributor_ids ?? []).includes(sup.id))
-                .map((x) => x.name),
-            ]
-          : [sup.name]
-        : [];
-      agg.set(key, {
-        supplierId: prod.supplier_id,
-        supplierName: sup?.name ?? 'Supplier Tidak Diketahui',
-        supplierType: supType,
-        distributorIds: sup?.distributor_ids ?? [],
-        salesNames: Array.from(new Set(linkedSales.filter(Boolean))),
-        product: prod,
-        unitName: unitMap.get(prod.base_unit_id)?.name ?? 'pcs',
-        totalQtyBase: 0,
-        receiptCount: 0,
-        lastBuyPrice: prod.buy_price_last ?? 0,
-        lastReceivedAt: prod.updated_at || prod.created_at,
-        currentStock: stockMap[prod.id] ?? 0,
-      });
+      if (!prod.active) continue;
+      const links =
+        prod.supplier_links && prod.supplier_links.length > 0
+          ? prod.supplier_links
+          : prod.supplier_id
+          ? [{ supplier_id: prod.supplier_id, sales_name: prod.sales_name }]
+          : [];
+      for (const lnk of links) {
+        const key = `${lnk.supplier_id}::${prod.id}`;
+        if (agg.has(key)) continue;
+        const sup = supMap.get(lnk.supplier_id);
+        const supType = sup?.type ?? 'distributor';
+        const linkedSales = sup
+          ? supType === 'distributor'
+            ? [
+                ...(sup.sales_list ?? []).map((r) => r.name),
+                ...supList
+                  .filter((x) => x.type === 'sales_brand' && (x.distributor_ids ?? []).includes(sup.id))
+                  .map((x) => x.name),
+              ]
+            : [sup.name]
+          : [];
+        agg.set(key, {
+          supplierId: lnk.supplier_id,
+          supplierName: sup?.name ?? 'Supplier Tidak Diketahui',
+          supplierType: supType,
+          distributorIds: sup?.distributor_ids ?? [],
+          salesNames: Array.from(new Set(linkedSales.filter(Boolean))),
+          product: prod,
+          unitName: unitMap.get(prod.base_unit_id)?.name ?? 'pcs',
+          totalQtyBase: 0,
+          receiptCount: 0,
+          lastBuyPrice: prod.buy_price_last ?? 0,
+          lastReceivedAt: prod.updated_at || prod.created_at,
+          currentStock: stockMap[prod.id] ?? 0,
+        });
+      }
     }
 
     const sortedRows = Array.from(agg.values()).sort((a, b) =>
@@ -153,9 +161,70 @@ export function BarangSupplierPage() {
   ) => {
     setSavingId(product.id);
     try {
+      const links =
+        product.supplier_links && product.supplier_links.length > 0
+          ? [...product.supplier_links]
+          : product.supplier_id
+          ? [{ supplier_id: product.supplier_id, sales_name: product.sales_name }]
+          : [];
+      if (links.length > 0) {
+        links[0] = { supplier_id: supplierId, sales_name: salesName || undefined };
+      } else if (supplierId) {
+        links.push({ supplier_id: supplierId, sales_name: salesName || undefined });
+      }
       await db.products.update(product.id, {
         supplier_id: supplierId || undefined,
         sales_name: salesName || undefined,
+        supplier_links: links,
+        updated_at: new Date().toISOString(),
+      });
+      await loadData();
+      if (navigator.onLine) fullSync({ push: true }).catch(() => {});
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const handleAddSupplierLink = async (product: Product, supplierId: string) => {
+    if (!supplierId) return;
+    setSavingId(product.id);
+    try {
+      const existing =
+        product.supplier_links && product.supplier_links.length > 0
+          ? [...product.supplier_links]
+          : product.supplier_id
+          ? [{ supplier_id: product.supplier_id, sales_name: product.sales_name }]
+          : [];
+      if (!existing.some((x) => x.supplier_id === supplierId)) {
+        existing.push({ supplier_id: supplierId });
+      }
+      await db.products.update(product.id, {
+        supplier_id: existing[0]?.supplier_id || undefined,
+        sales_name: existing[0]?.sales_name || undefined,
+        supplier_links: existing,
+        updated_at: new Date().toISOString(),
+      });
+      await loadData();
+      if (navigator.onLine) fullSync({ push: true }).catch(() => {});
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const handleRemoveSupplierLink = async (product: Product, idx: number) => {
+    setSavingId(product.id);
+    try {
+      const existing =
+        product.supplier_links && product.supplier_links.length > 0
+          ? [...product.supplier_links]
+          : product.supplier_id
+          ? [{ supplier_id: product.supplier_id, sales_name: product.sales_name }]
+          : [];
+      const next = existing.filter((_, i) => i !== idx);
+      await db.products.update(product.id, {
+        supplier_id: next[0]?.supplier_id || undefined,
+        sales_name: next[0]?.sales_name || undefined,
+        supplier_links: next,
         updated_at: new Date().toISOString(),
       });
       await loadData();
@@ -292,14 +361,38 @@ export function BarangSupplierPage() {
               </div>
 
               <div class="flex flex-wrap gap-1.5">
-                <span class="text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full">
-                  {r.supplierType === 'sales_brand' ? `Sales: ${r.supplierName}` : `Distributor: ${r.supplierName}`}
-                </span>
-                {r.product.sales_name && (
-                  <span class="text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200 px-2 py-0.5 rounded-full">
-                    Sales: {r.product.sales_name}
-                  </span>
-                )}
+                {(() => {
+                  const links =
+                    r.product.supplier_links && r.product.supplier_links.length > 0
+                      ? r.product.supplier_links
+                      : [{ supplier_id: r.product.supplier_id || r.supplierId, sales_name: r.product.sales_name }];
+                  return links.map((lnk, idx) => {
+                    const sup = suppliers.find((s) => s.id === lnk.supplier_id);
+                    const supLabel = sup
+                      ? sup.type === 'sales_brand'
+                        ? `Sales: ${sup.name}`
+                        : `Distributor: ${sup.name}`
+                      : `Distributor: ${r.supplierName}`;
+                    return (
+                      <span
+                        key={`${lnk.supplier_id}-${idx}`}
+                        class="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full"
+                      >
+                        <span>{supLabel}{lnk.sales_name ? ` (${lnk.sales_name})` : ''}</span>
+                        {links.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveSupplierLink(r.product, idx)}
+                            class="text-rose-600 font-extrabold cursor-pointer ml-0.5"
+                            title="Hapus opsi ini"
+                          >
+                            &times;
+                          </button>
+                        )}
+                      </span>
+                    );
+                  });
+                })()}
               </div>
 
               {(() => {
@@ -358,6 +451,49 @@ export function BarangSupplierPage() {
                         ))}
                       </select>
                     )}
+                    <select
+                      disabled={savingId === r.product.id}
+                      value=""
+                      onChange={(e) => {
+                        const val = (e.target as HTMLSelectElement).value;
+                        if (val) handleAddSupplierLink(r.product, val);
+                      }}
+                      class="w-full sm:col-span-2 min-h-[36px] px-2.5 rounded-xl border border-dashed border-amber-300 bg-amber-50/40 text-xs font-semibold text-amber-800 cursor-pointer"
+                    >
+                      <option value="">+ Tambah Distributor / Sales Lagi...</option>
+                      {suppliers
+                        .filter((s) => s.type !== 'sales_brand')
+                        .map((pt) => {
+                          const ptSales = suppliers.filter(
+                            (x) => x.type === 'sales_brand' && (x.distributor_ids ?? []).includes(pt.id)
+                          );
+                          return (
+                            <optgroup key={pt.id} label={pt.name}>
+                              <option value={pt.id}>{pt.name} (Tanpa Sales / Langsung)</option>
+                              {ptSales.map((sl) => (
+                                <option key={`${pt.id}-${sl.id}`} value={sl.id}>
+                                  &nbsp;&nbsp;&#8627; Sales: {sl.name}
+                                </option>
+                              ))}
+                            </optgroup>
+                          );
+                        })}
+                      {(() => {
+                        const soloSales = suppliers.filter(
+                          (s) => s.type === 'sales_brand' && (s.distributor_ids ?? []).length === 0
+                        );
+                        if (soloSales.length === 0) return null;
+                        return (
+                          <optgroup label="Sales Mandiri (Tanpa Perusahaan)">
+                            {soloSales.map((sl) => (
+                              <option key={sl.id} value={sl.id}>
+                                Sales: {sl.name}
+                              </option>
+                            ))}
+                          </optgroup>
+                        );
+                      })()}
+                    </select>
                   </div>
                 );
               })()}
