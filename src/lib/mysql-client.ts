@@ -1,4 +1,4 @@
-type FilterOp = { col: string; op: 'eq' | 'in' | 'like' | 'gte' | 'lte'; val: unknown };
+type FilterOp = { col: string; op: 'eq' | 'neq' | 'in' | 'like' | 'gte' | 'lte' | 'gt' | 'lt'; val: unknown };
 
 class MySqlQueryBuilder implements PromiseLike<{ data: any; error: { message: string } | null }> {
   private endpoint: string;
@@ -71,6 +71,21 @@ class MySqlQueryBuilder implements PromiseLike<{ data: any; error: { message: st
 
   lte(col: string, val: unknown) {
     this.filters.push({ col, op: 'lte', val });
+    return this;
+  }
+
+  gt(col: string, val: unknown) {
+    this.filters.push({ col, op: 'gt', val });
+    return this;
+  }
+
+  lt(col: string, val: unknown) {
+    this.filters.push({ col, op: 'lt', val });
+    return this;
+  }
+
+  neq(col: string, val: unknown) {
+    this.filters.push({ col, op: 'neq', val });
     return this;
   }
 

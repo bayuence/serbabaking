@@ -105,6 +105,35 @@ try {
     respond(['ok' => true]);
   }
 
+  if ($action === 'presensi_query') {
+    $sql = (string)($body['sql'] ?? '');
+    $params = is_array($body['params'] ?? null) ? $body['params'] : [];
+    $ch = curl_init('https://kantor.donattour.com/api/presensi-bridge/query');
+    curl_setopt_array($ch, [
+      CURLOPT_RETURNTRANSFER => true,
+      CURLOPT_POST => true,
+      CURLOPT_HTTPHEADER => [
+        'Authorization: Bearer donattour-bridge-2026-rahasia',
+        'Content-Type: application/json',
+        'Accept: application/json',
+      ],
+      CURLOPT_POSTFIELDS => json_encode(['sql' => $sql, 'params' => $params, 'mode' => 'select']),
+      CURLOPT_TIMEOUT => 15,
+    ]);
+    $resp = curl_exec($ch);
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlErr = curl_error($ch);
+    curl_close($ch);
+    if ($resp === false || $httpCode >= 400) {
+      respond(null, $curlErr ?: "Bridge HTTP $httpCode", 502);
+    }
+    $decoded = json_decode($resp, true);
+    if (!is_array($decoded) || empty($decoded['ok'])) {
+      respond(null, $decoded['error'] ?? $decoded['message'] ?? 'Bridge error', 502);
+    }
+    respond($decoded['rows'] ?? []);
+  }
+
   if ($action === 'rpc') {
     $fn = $body['fn'] ?? '';
     $params = $body['params'] ?? [];
@@ -180,6 +209,19 @@ try {
     } elseif ($op === 'lte') {
       $whereParts[] = "$qCol <= ?";
       $whereVals[] = $val;
+    } elseif ($op === 'gt') {
+      $whereParts[] = "$qCol > ?";
+      $whereVals[] = $val;
+    } elseif ($op === 'lt') {
+      $whereParts[] = "$qCol < ?";
+      $whereVals[] = $val;
+    } elseif ($op === 'neq') {
+      if ($val === null) {
+        $whereParts[] = "$qCol IS NOT NULL";
+      } else {
+        $whereParts[] = "$qCol != ?";
+        $whereVals[] = is_bool($val) ? ($val ? 1 : 0) : $val;
+      }
     }
   }
   $whereSql = count($whereParts) > 0 ? ' WHERE ' . implode(' AND ', $whereParts) : '';

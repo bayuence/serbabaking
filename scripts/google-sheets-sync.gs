@@ -1,5 +1,4 @@
-const SUPABASE_URL = 'https://zmiegiaxbriqqfwwnrmd.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_anJYibxHbxEXZU1dBbGkCw_w6MGrmCf';
+const API_URL = 'https://serbabaking.donattour.com/api/index.php';
 const SHEET_MASTER = 'Master Barang';
 const SHEET_MUTASI = 'Log Mutasi';
 const SHEET_STOK = 'Stok Gudang & Display';
@@ -254,15 +253,34 @@ function setupStokSheet(sheet) {
 }
 
 function fetchSupabase(table, query) {
-  const url = `${SUPABASE_URL}/rest/v1/${table}?${query}`;
-  const res = UrlFetchApp.fetch(url, {
-    method: 'get',
-    headers: {
-      apikey: SUPABASE_ANON_KEY,
-      Authorization: `Bearer ${SUPABASE_ANON_KEY}`
-    }
+  const filters = [];
+  let order = null;
+  if (query && query !== 'select=*') {
+    query.split('&').forEach((part) => {
+      const [k, v] = part.split('=');
+      if (!k || !v) return;
+      if (k === 'order') {
+        const [col, dir] = v.split('.');
+        order = { col: col, asc: dir !== 'desc' };
+      } else if (v.startsWith('eq.')) {
+        const raw = v.slice(3);
+        filters.push({ col: k, op: 'eq', val: raw === 'true' ? true : (raw === 'false' ? false : raw) });
+      }
+    });
+  }
+  const res = UrlFetchApp.fetch(API_URL, {
+    method: 'post',
+    contentType: 'application/json',
+    payload: JSON.stringify({
+      action: 'select',
+      table: table,
+      columns: '*',
+      filters: filters,
+      order: order
+    })
   });
-  return JSON.parse(res.getContentText());
+  const parsed = JSON.parse(res.getContentText());
+  return parsed.data || [];
 }
 
 function syncFromSupabase() {

@@ -1,4 +1,4 @@
-import { getSupabasePresensi } from './supabase-presensi';
+import { queryPresensiBridge } from './supabase-presensi';
 
 export interface KaryawanPresensi {
   id: string;
@@ -31,22 +31,21 @@ export function normalisasiTanggalLahir(input: string): string {
  */
 export async function muatDaftarKaryawan(): Promise<KaryawanPresensi[]> {
   try {
-    const supabase = getSupabasePresensi();
-    const { data, error } = await supabase
-      .from('User')
-      .select('id, name, dob, role, photo, divisionId, Division:divisionId(id, name)')
-      .order('name', { ascending: true });
+    const { rows, error } = await queryPresensiBridge<KaryawanPresensi>(
+      'SELECT u.`id`, u.`name`, u.`dob`, u.`role`, u.`photo`, u.`divisionId`, d.`name` AS `divisionName` ' +
+        'FROM `user` u LEFT JOIN `division` d ON u.`divisionId` = d.`id` ' +
+        'ORDER BY u.`name` ASC',
+      []
+    );
 
-    if (error || !data) return [];
-    return (data as unknown as Array<KaryawanPresensi & { Division?: { id: string; name: string } | Array<{ id: string; name: string }> | null }>).map((k) => {
-      const div = Array.isArray(k.Division) ? k.Division[0] : k.Division;
-      return {
-        ...k,
-        divisionName: div?.name || k.role || 'Operasional',
-      };
-    });
+    if (error || !rows) return [];
+    return rows.map((k) => ({
+      ...k,
+      dob: String(k.dob ?? '').slice(0, 10),
+      divisionName: k.divisionName || k.role || 'Operasional',
+    }));
   } catch (err) {
-    console.warn('Gagal koneksi Presensi:', err);
+    console.warn('Gagal koneksi Presensi Bridge:', err);
     return [];
   }
 }
@@ -66,26 +65,22 @@ export async function verifikasiKaryawan(
       return { sukses: false, pesan: 'Nama dan tanggal lahir wajib diisi.' };
     }
 
-    const supabase = getSupabasePresensi();
-
-    // Query nama karyawan dan relasi Division
-    const { data, error } = await supabase
-      .from('User')
-      .select('id, name, dob, role, photo, divisionId, Division:divisionId(id, name)')
-      .ilike('name', namaBersih);
+    const { rows, error } = await queryPresensiBridge<KaryawanPresensi>(
+      'SELECT u.`id`, u.`name`, u.`dob`, u.`role`, u.`photo`, u.`divisionId`, d.`name` AS `divisionName` ' +
+        'FROM `user` u LEFT JOIN `division` d ON u.`divisionId` = d.`id` ' +
+        'WHERE LOWER(TRIM(u.`name`)) = LOWER(?)',
+      [namaBersih]
+    );
 
     if (error) {
-      return { sukses: false, pesan: `Gagal verifikasi: ${error.message}` };
+      return { sukses: false, pesan: `Gagal verifikasi: ${error}` };
     }
 
-    if (!data || data.length === 0) {
+    if (!rows || rows.length === 0) {
       return { sukses: false, pesan: `Karyawan dengan nama "${namaBersih}" tidak ditemukan.` };
     }
 
-    // Cocokkan Tanggal Lahir
-    const match = data.find((k: { dob: string }) => k.dob === dobBersih) as
-      | (KaryawanPresensi & { Division?: { id: string; name: string } | null })
-      | undefined;
+    const match = rows.find((k) => String(k.dob ?? '').slice(0, 10) === dobBersih);
 
     if (!match) {
       return { sukses: false, pesan: 'Tanggal lahir tidak sesuai.' };
@@ -96,11 +91,11 @@ export async function verifikasiKaryawan(
       user: {
         id: match.id,
         name: match.name,
-        dob: match.dob,
+        dob: String(match.dob ?? '').slice(0, 10),
         role: match.role || 'Karyawan',
         photo: match.photo || null,
         divisionId: match.divisionId || null,
-        divisionName: match.Division?.name || 'Operasional',
+        divisionName: match.divisionName || 'Operasional',
       },
     };
   } catch (err) {
