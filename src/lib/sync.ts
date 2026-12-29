@@ -1009,8 +1009,20 @@ export function subscribeRealtime(onUpdate?: () => void): () => void {
   }
   channel.subscribe();
 
+  const pollId = window.setInterval(async () => {
+    if (!navigator.onLine || document.hidden) return;
+    if (Date.now() - lastPushAt < 2500) return;
+    try {
+      await fullSync();
+      onUpdate?.();
+    } catch {
+      /* abaikan error polling sementara */
+    }
+  }, 5000);
+
   return () => {
     window.clearTimeout(timer);
+    window.clearInterval(pollId);
     supabase.removeChannel(channel);
   };
 }

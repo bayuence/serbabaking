@@ -1,22 +1,18 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { createMysqlClient } from './mysql-client';
 
 let _client: SupabaseClient | null = null;
 
 export function getSupabase(): SupabaseClient {
   if (!_client) {
-    const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-    const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+    const isLocal =
+      typeof window !== 'undefined' &&
+      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+    const endpoint =
+      (import.meta.env.VITE_MYSQL_API_URL as string | undefined) ||
+      (isLocal ? 'https://serbabaking.donattour.com/api/index.php' : '/api/index.php');
 
-    if (!url || !key) {
-      throw new Error(
-        'VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY belum diisi di file .env'
-      );
-    }
-
-    _client = createClient(url, key, {
-      auth: { persistSession: false },
-      global: { headers: { 'x-app': 'serba-baking-mitarasa' } },
-    });
+    _client = createMysqlClient(endpoint) as unknown as SupabaseClient;
   }
   return _client;
 }
