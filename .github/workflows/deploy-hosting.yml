@@ -24,6 +24,16 @@ jobs:
       - name: Build aplikasi produksi
         run: npm run build
 
+      - name: Buat config.php untuk MySQL
+        run: |
+          cat << 'EOF' > dist/api/config.php
+          <?php
+          define('DB_HOST', 'localhost');
+          define('DB_NAME', 'donattou_serbabaking');
+          define('DB_USER', 'donattou_serbabaking');
+          define('DB_PASS', '${{ secrets.DB_PASS }}');
+          EOF
+
       - name: Upload dist/ ke Hosting via FTP
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
