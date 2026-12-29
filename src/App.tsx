@@ -100,10 +100,31 @@ const PAGE_TITLES: Record<NavTab, string> = {
   master: 'Kategori & Satuan',
 };
 
+function resolveUrlParams() {
+  if (typeof window === 'undefined') {
+    return { isEmbed: false, urlTab: null as NavTab | null, ssoName: '', ssoRole: '' };
+  }
+  const sp = new URLSearchParams(window.location.search);
+  const isEmbed = sp.get('embed') === '1';
+  const rawTab = sp.get('tab');
+  const mappedTab =
+    rawTab === 'opname'
+      ? 'audit'
+      : rawTab === 'admin-master'
+      ? 'master'
+      : rawTab;
+  const urlTab = mappedTab && mappedTab in PAGE_TITLES ? (mappedTab as NavTab) : null;
+  const ssoName = (sp.get('sso_name') || '').trim();
+  const ssoRole = (sp.get('sso_role') || '').trim();
+  return { isEmbed, urlTab, ssoName, ssoRole };
+}
+
 export function App() {
+  const { isEmbed, urlTab, ssoName, ssoRole } = resolveUrlParams();
   const [ready, setReady] = useState(false);
   const [session, setSession] = useState<UserSession | null>(null);
   const [tab, setTabState] = useState<NavTab>(() => {
+    if (urlTab) return urlTab;
     const saved = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('serbabaking_active_tab') : null;
     return (saved && saved in PAGE_TITLES ? saved : 'dashboard') as NavTab;
   });
@@ -145,9 +166,24 @@ export function App() {
   useEffect(() => {
     async function init() {
       await ensureSeedData();
-      const saved = getSesi();
-      if (saved) {
-        setSession(saved);
+      if (isEmbed) {
+        const namaSso = ssoName || 'Admin Kantor';
+        const isAdminSso = !ssoRole || /admin|owner|pemilik/i.test(ssoRole);
+        setSession({
+          id: 'sso-' + namaSso.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+          presensiUserId: 'sso-' + namaSso.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+          nama: namaSso,
+          peran: isAdminSso ? 'admin' : 'karyawan',
+          roleOriginal: ssoRole || 'Admin',
+          divisi: 'Kantor',
+          waktuLogin: new Date().toISOString(),
+        });
+        if (urlTab) setTabState(urlTab);
+      } else {
+        const saved = getSesi();
+        if (saved) {
+          setSession(saved);
+        }
       }
       setReady(true);
     }
@@ -215,8 +251,15 @@ export function App() {
   };
 
   return (
-    <div className="min-h-[100dvh] max-w-[440px] mx-auto bg-[#F4F5F7] sm:shadow-2xl sm:border-x sm:border-stone-200/80 relative flex flex-col">
+    <div
+      className={
+        isEmbed
+          ? 'min-h-[100dvh] w-full max-w-4xl mx-auto bg-[#F4F5F7] relative flex flex-col'
+          : 'min-h-[100dvh] max-w-[440px] mx-auto bg-[#F4F5F7] sm:shadow-2xl sm:border-x sm:border-stone-200/80 relative flex flex-col'
+      }
+    >
       {/* Modern Mobile Top App Bar */}
+      {!isEmbed && (
       <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-stone-100 px-4 pt-[env(safe-area-inset-top)] min-h-[calc(3.5rem+env(safe-area-inset-top))] flex items-center justify-between gap-2 no-print">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
@@ -296,6 +339,7 @@ export function App() {
           </button>
         </div>
       </header>
+      )}
 
       {syncProblem && (
         <div className="mx-4 mt-3 rounded-2xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-semibold text-amber-900 no-print">
@@ -306,7 +350,7 @@ export function App() {
       )}
 
       {/* Main Content */}
-      <main className="flex-1 px-4 py-4 pb-24">
+      <main className={isEmbed ? 'flex-1 px-4 py-4' : 'flex-1 px-4 py-4 pb-24'}>
         {tab === 'dashboard' && (
           <DashboardPage user={user} online={online} onNavigate={setTab} />
         )}
@@ -483,6 +527,7 @@ export function App() {
       )}
 
       {/* Modern Mobile Bottom Tab Bar (Operasional Harian) */}
+      {!isEmbed && (
       <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[440px] z-30 bg-white/95 backdrop-blur-md border-t border-stone-100 grid grid-cols-5 pb-[env(safe-area-inset-bottom)] no-print shadow-[0_-4px_20px_rgba(0,0,0,0.05)]">
         {FOOTER_NAV.map((item) => {
           const active = tab === item.id;
@@ -511,6 +556,7 @@ export function App() {
           );
         })}
       </nav>
+      )}
     </div>
   );
 }
